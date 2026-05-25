@@ -12,7 +12,6 @@ void T1_IMU_Rx_Task(void *argument)
     (void)argument;
     RTT_LogPrintf(RTT_TERM_TASK, "[T1] IMU Rx task started\n");
     for (;;) {
-        
         osDelay(10);
     }
 }
