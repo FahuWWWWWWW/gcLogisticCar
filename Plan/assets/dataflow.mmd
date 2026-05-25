@@ -1,0 +1,48 @@
+%% 2027_GC_C — 全场定位数据流与任务调度
+%% 渲染建议：复制到 https://mermaid.live 或 VSCode Mermaid 插件查看
+flowchart LR
+    classDef sensor fill:#fef6e4,stroke:#8a7b3d,color:#3a322b
+    classDef task   fill:#e8f1ff,stroke:#3a6ea5,color:#1c2a44
+    classDef algo   fill:#eaf7ee,stroke:#3f8a55,color:#1c3a26
+    classDef state  fill:#f5e6f5,stroke:#7a4f7a,color:#3a1c3a
+    classDef output fill:#ffe9e2,stroke:#a85033,color:#4a1f12
+
+    subgraph SENS [硬件传感器]
+        IMU[HWT101CT<br/>UART+DMA+IDLE]:::sensor
+        ENC[Emm_V5 x4<br/>CAN 0x35 速度]:::sensor
+    end
+
+    subgraph TASK [FreeRTOS 任务]
+        T1[T1 Task_IMU_Rx<br/>prio=5]:::task
+        T2[T2 Task_Encoder_Rx<br/>prio=5]:::task
+        T3[T3 Task_Odometry<br/>100Hz prio=4]:::task
+        T4[T4 Task_Chassis_Ctrl<br/>100Hz prio=3]:::task
+        T5[T5 Task_PathPlanner<br/>50Hz prio=2]:::task
+        T7[T7 Task_Logger<br/>10Hz prio=1]:::task
+    end
+
+    subgraph ALGO [算法核心]
+        FK[正运动学 FK<br/>v_x,v_y,ω_enc]:::algo
+        UNW[θ unwrap<br/>角度去环]:::algo
+        RES[残差检测<br/>r=ω_enc·dt-Δθ_imu]:::algo
+        FUS[互补滤波<br/>θ_fused]:::algo
+        INT[中点积分<br/>X,Y,θ]:::algo
+        IK[麦轮 IK<br/>+ Yaw PID]:::algo
+    end
+
+    STATE[(g_odom<br/>X,Y,θ,vx,vy,slip)]:::state
+    OUT([CAN → 4 Wheels]):::output
+
+    IMU --> T1
+    ENC --> T2
+    T1 --> UNW --> FUS
+    T2 --> FK --> RES
+    FK --> FUS
+    RES --> FUS
+    FUS --> INT --> STATE
+    T3 --- FK
+    T3 --- FUS
+    T3 --- INT
+    STATE --> T4 --> IK --> OUT
+    T5 --> T4
+    STATE --> T7

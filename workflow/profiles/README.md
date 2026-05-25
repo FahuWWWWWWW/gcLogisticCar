@@ -1,0 +1,45 @@
+# 验证档案 (Profiles)
+
+每个 JSON 描述**一条外设/功能的自动化验证流水线**，与具体脚本实现解耦。
+
+## 快速开始
+
+```powershell
+# 列出所有档案
+.\workflow\scripts\validate.ps1 -ListProfiles
+
+# 默认：树莓派 USB 协议
+.\workflow\scripts\validate.ps1
+
+# 指定档案
+.\workflow\scripts\validate.ps1 -Profile boot-smoke
+.\workflow\scripts\validate.ps1 -Profile pi-usb-protocol -ComPort COM15
+```
+
+## 新增外设档案（3 步）
+
+1. 复制 `profile.template.json` → `my-sensor.json`
+2. 修改 `host_test.script` 与 `observability.rtt.patterns`
+3. 运行 `.\workflow\scripts\validate.ps1 -Profile my-sensor`
+
+## 字段说明
+
+| 区块 | 作用 |
+|------|------|
+| `target` | ELF 路径模板、`{preset}` 占位、J-Link 器件名 |
+| `pipeline` | 是否编译/烧录、上电后等待秒数 |
+| `host_test` | PC 侧脚本（python / powershell），退出码 0 为通过 |
+| `observability.rtt` | J-Link RTT 采集 + 日志关键字门禁 |
+| `debug_launch` | 失败时提示的 VS Code 启动配置名 |
+
+## 内置档案
+
+| id | 用途 |
+|----|------|
+| `pi-usb-protocol` | PC 端 `pi_protocol_test.py` |
+| `pi-host-usb` | 树莓派 `Hostcode/Comm/rpi_usb_verify.py` |
+| `boot-smoke` | 仅启动日志，无主机脚本 |
+
+新增 Profile 前：在 `Hostcode/<模块>/VERIFICATION.md` 写好验证手段，见 `Hostcode/HOST_VERIFICATION_GUIDE.md`。
+
+验证 **PASS** 且曾排障：见 [`Task/QA_WORKFLOW.md`](../../Task/QA_WORKFLOW.md)，报告写入对应 `Task/*/QA/`。

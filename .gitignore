@@ -1,0 +1,80 @@
+# =============================================================================
+# gcLogisticCar — STM32F407 + CMake/Ninja + workflow/Hostcode
+# =============================================================================
+
+# --- 构建产物（CMake 预设输出在 build/<preset>/）---
+build/
+out/
+
+# 散落的目标文件 / 固件镜像（勿提交二进制）
+*.o
+*.obj
+*.d
+*.su
+*.lst
+*.elf
+*.hex
+*.bin
+*.map
+*.axf
+*.crf
+*.htm
+*.lnp
+*.dep
+*.iex
+
+# --- 联调与自动化日志（可本地再生）---
+Logkeeper/
+
+# --- embeddedskills / 本地工具状态 ---
+.embeddedskills/
+
+# --- Python（Hostcode/Comm 等）---
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# --- IDE / 编辑器（保留团队共享配置，忽略本机路径）---
+.augment/
+.vscode/settings.json
+*.code-workspace
+
+# --- 操作系统 ---
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+*~
+
+# --- Keil MDK（若后续混用）---
+*.uvguix.*
+*.uvoptx.bak
+Objects/
+Listings/
+RTE/_Backup/
+
+# --- CubeMX 本地备份（保留 gcLogisticCar.ioc 主工程）---
+*_backup.ioc
+
+# --- 密钥与凭据（勿提交）---
+.env
+.env.*
+*.pem
+*.key
+credentials.json
+
+# --- 临时 / 交换文件 ---
+*.swp
+*.swo
+*.tmp
+*.log
+
+# 说明：Tool/letter-shell 若以 git clone 带入，需删除其内 .git 后再纳入本仓库
+# （见首次提交说明）；勿在子目录保留嵌套仓库。

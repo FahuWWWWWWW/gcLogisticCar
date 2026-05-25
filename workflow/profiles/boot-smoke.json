@@ -1,0 +1,56 @@
+{
+  "_comment": "仅验证固件能否正常启动（无 USB 协议脚本），适合新外设 bring-up 第一阶段",
+  "id": "boot-smoke",
+  "title": "固件启动冒烟",
+  "description": "编译 + 烧录 + RTT 任务启动日志检查（无主机脚本）",
+  "version": 2,
+
+  "target": {
+    "elf": "build/{preset}/gcLogisticCar.elf",
+    "device": "STM32F407VE",
+    "jlink_speed": 4000
+  },
+
+  "pipeline": {
+    "build": { "enabled": true },
+    "flash": { "enabled": true },
+    "settle": {
+      "enabled": true,
+      "seconds": 2,
+      "label": "等待 FreeRTOS 任务启动"
+    }
+  },
+
+  "host_test": {
+    "enabled": false
+  },
+
+  "observability": {
+    "rtt": {
+      "enabled": true,
+      "requires_probe": "JLink",
+      "tool": "D:/JLink/JLinkRTTLogger.exe",
+      "channel": 0,
+      "capture_seconds": 8,
+      "overlap_with_host_test": false,
+      "patterns": {
+        "required": [
+          "[T9] Watchdog task started",
+          "[T5] Comm task started"
+        ],
+        "required_any": [],
+        "forbidden": [
+          "HardFault",
+          "assert failed"
+        ],
+        "min_lines": 6
+      }
+    }
+  },
+
+  "debug_launch": {
+    "JLink": "gcLogisticCar: Debug (J-Link)",
+    "STLink": "gcLogisticCar: Debug (ST-Link)",
+    "DAPLink": "gcLogisticCar: Debug (DAPLink)"
+  }
+}

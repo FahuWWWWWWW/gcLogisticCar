@@ -1,0 +1,184 @@
+{
+    "version": "2.0.0",
+    "inputs": [
+        {
+            "id": "flashMethod",
+            "type": "pickString",
+            "description": "选择烧录方式",
+            "options": [
+                "JLink",
+                "OpenOCD-JLink",
+                "OpenOCD-CMSISDAP",
+                "OpenOCD-STLink"
+            ],
+            "default": "JLink"
+        }
+    ],
+    "tasks": [
+        {
+            "label": "gcLogisticCar: configure and build",
+            "type": "shell",
+            "command": "powershell.exe",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/workflow/scripts/build.ps1",
+                "-Preset",
+                "Debug"
+            ],
+            "group": "build",
+            "problemMatcher": []
+        },
+        {
+            "label": "gcLogisticCar: flash (select method)",
+            "type": "shell",
+            "command": "powershell.exe",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/workflow/scripts/flash-dispatch.ps1",
+                "-Method",
+                "${input:flashMethod}"
+            ],
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "gcLogisticCar: build + flash (J-Link priority)",
+            "dependsOrder": "sequence",
+            "dependsOn": [
+                "gcLogisticCar: configure and build",
+                "gcLogisticCar: flash with J-Link"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "gcLogisticCar: flash with J-Link",
+            "type": "process",
+            "command": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/workflow/scripts/flash.ps1"
+            ],
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "gcLogisticCar: verify (Profile: pi-usb-protocol)",
+            "type": "shell",
+            "command": "powershell.exe",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/workflow/scripts/validate.ps1",
+                "-Profile",
+                "pi-usb-protocol"
+            ],
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "gcLogisticCar: verify (Profile: pi-host-usb)",
+            "type": "shell",
+            "command": "powershell.exe",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/workflow/scripts/validate.ps1",
+                "-Profile",
+                "pi-host-usb"
+            ],
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "gcLogisticCar: verify boot smoke only",
+            "type": "shell",
+            "command": "powershell.exe",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/workflow/scripts/validate.ps1",
+                "-Profile",
+                "boot-smoke"
+            ],
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "gcLogisticCar: capture RTT",
+            "type": "shell",
+            "command": "powershell.exe",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/workflow/scripts/rtt-capture.ps1"
+            ],
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "gcLogisticCar: flash via OpenOCD (J-Link)",
+            "type": "shell",
+            "command": "powershell.exe",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/workflow/scripts/openocd-flash.ps1",
+                "-Interface",
+                "JLink"
+            ],
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "gcLogisticCar: flash via OpenOCD (DAPLink)",
+            "type": "shell",
+            "command": "powershell.exe",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/workflow/scripts/openocd-flash.ps1",
+                "-Interface",
+                "CMSISDAP"
+            ],
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "gcLogisticCar: flash via OpenOCD (ST-Link)",
+            "type": "shell",
+            "command": "powershell.exe",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/workflow/scripts/openocd-flash.ps1",
+                "-Interface",
+                "STLink"
+            ],
+            "group": "test",
+            "problemMatcher": []
+        }
+    ]
+}

@@ -1,0 +1,70 @@
+{
+  "_comment": "复制本文件并重命名为 <外设-id>.json，然后修改 host_test / observability.rtt.patterns",
+  "_howto": [
+    "1. 复制为 workflow/profiles/my-peripheral.json",
+    "2. 改 id / title / description",
+    "3. 配置 host_test：python 或 powershell 脚本路径",
+    "4. 配置 observability.rtt.patterns：固件 RTT 里应出现的字符串",
+    "5. 运行: .\\workflow\\scripts\\validate.ps1 -Profile my-peripheral"
+  ],
+
+  "id": "my-peripheral",
+  "title": "外设名称（显示在终端标题）",
+  "description": "一句话说明本档案验证什么",
+  "version": 2,
+
+  "target": {
+    "elf": "build/{preset}/gcLogisticCar.elf",
+    "device": "STM32F407VE",
+    "jlink_speed": 4000
+  },
+
+  "pipeline": {
+    "build": { "enabled": true },
+    "flash": { "enabled": true },
+    "settle": {
+      "enabled": true,
+      "seconds": 2,
+      "label": "等待外设就绪（可改：I2C/SPI/CAN 初始化时间）"
+    }
+  },
+
+  "host_test": {
+    "enabled": true,
+    "title": "主机侧冒烟测试",
+    "runner": "python",
+    "script": "Tool/tests/my_peripheral_smoke.py",
+    "extra_args": [],
+    "success_exit_codes": [0],
+    "log_name": "my-peripheral-host"
+  },
+
+  "observability": {
+    "rtt": {
+      "enabled": true,
+      "requires_probe": "JLink",
+      "tool": "D:/JLink/JLinkRTTLogger.exe",
+      "channel": 0,
+      "capture_seconds": 10,
+      "overlap_with_host_test": true,
+      "patterns": {
+        "required": [
+          "[T?] Your task started",
+          "peripheral: init ok"
+        ],
+        "required_any": [],
+        "forbidden": [
+          "ERROR",
+          "assert failed"
+        ],
+        "min_lines": 5
+      }
+    }
+  },
+
+  "debug_launch": {
+    "JLink": "gcLogisticCar: Debug (J-Link)",
+    "STLink": "gcLogisticCar: Debug (ST-Link)",
+    "DAPLink": "gcLogisticCar: Debug (DAPLink)"
+  }
+}

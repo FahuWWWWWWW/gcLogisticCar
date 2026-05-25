@@ -1,0 +1,6 @@
+{
+  "_deprecated": "请改用 workflow/profiles/*.json；本文件仅保留默认档案指针以兼容旧文档",
+  "default_profile": "pi-usb-protocol",
+  "profiles_dir": "workflow/profiles",
+  "migrate_note": "原 rtt / protocol / debug_hint 已迁入 profiles/pi-usb-protocol.json"
+}

@@ -1,0 +1,214 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "gcLogisticCar: Debug (J-Link)",
+            "type": "cortex-debug",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/Debug/gcLogisticCar.elf",
+            "servertype": "jlink",
+            "device": "STM32F407VE",
+            "interface": "swd",
+            "serverpath": "D:/JLink/JLinkGDBServerCL.exe",
+            "armToolchainPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin",
+            "gdbPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",
+            "runToEntryPoint": "main",
+            "preLaunchTask": "gcLogisticCar: configure and build",
+            "showDevDebugOutput": "raw",
+            "svdFile": "auto",
+            "rttConfig": {
+                "enabled": true,
+                "decoders": [
+                    { "port": 0, "type": "console", "label": "RTT #0" },
+                    { "port": 1, "type": "console", "label": "RTT #1" }
+                ]
+            }
+        },
+        {
+            "name": "gcLogisticCar: Debug (ST-Link)",
+            "type": "cortex-debug",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/Debug/gcLogisticCar.elf",
+            "servertype": "openocd",
+            "device": "STM32F407VE",
+            "configFiles": [
+                "interface/stlink.cfg",
+                "target/stm32f4x.cfg"
+            ],
+            "searchDir": ["C:/msys64/mingw64/share/openocd/scripts"],
+            "openocdPath": "C:/msys64/mingw64/bin/openocd.exe",
+            "armToolchainPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin",
+            "gdbPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",
+            "runToEntryPoint": "main",
+            "preLaunchTask": "gcLogisticCar: configure and build",
+            "showDevDebugOutput": "raw",
+            "svdFile": "auto",
+            "rttConfig": {
+                "enabled": true,
+                "decoders": [
+                    { "port": 0, "type": "console", "label": "RTT #0" }
+                ]
+            }
+        },
+        {
+            "name": "gcLogisticCar: Debug (DAPLink)",
+            "type": "cortex-debug",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/Debug/gcLogisticCar.elf",
+            "servertype": "openocd",
+            "device": "STM32F407VE",
+            "configFiles": [
+                "interface/cmsis-dap.cfg",
+                "target/stm32f4x.cfg"
+            ],
+            "searchDir": ["C:/msys64/mingw64/share/openocd/scripts"],
+            "openocdPath": "C:/msys64/mingw64/bin/openocd.exe",
+            "armToolchainPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin",
+            "gdbPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",
+            "runToEntryPoint": "main",
+            "preLaunchTask": "gcLogisticCar: configure and build",
+            "showDevDebugOutput": "raw",
+            "svdFile": "auto",
+            "rttConfig": {
+                "enabled": true,
+                "decoders": [
+                    { "port": 0, "type": "console", "label": "RTT #0" }
+                ]
+            }
+        },
+        {
+            "name": "gcLogisticCar: Debug (J-Link, 不编译)",
+            "type": "cortex-debug",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/Debug/gcLogisticCar.elf",
+            "servertype": "jlink",
+            "device": "STM32F407VE",
+            "interface": "swd",
+            "serverpath": "D:/JLink/JLinkGDBServerCL.exe",
+            "armToolchainPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin",
+            "gdbPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",
+            "runToEntryPoint": "main",
+            "showDevDebugOutput": "raw",
+            "svdFile": "auto",
+            "rttConfig": {
+                "enabled": true,
+                "decoders": [
+                    { "port": 0, "type": "console", "label": "RTT #0" }
+                ]
+            }
+        },
+        {
+            "name": "gcLogisticCar: Debug (ST-Link, 不编译)",
+            "type": "cortex-debug",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/Debug/gcLogisticCar.elf",
+            "servertype": "openocd",
+            "device": "STM32F407VE",
+            "configFiles": [
+                "interface/stlink.cfg",
+                "target/stm32f4x.cfg"
+            ],
+            "searchDir": ["C:/msys64/mingw64/share/openocd/scripts"],
+            "openocdPath": "C:/msys64/mingw64/bin/openocd.exe",
+            "armToolchainPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin",
+            "gdbPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",
+            "runToEntryPoint": "main",
+            "showDevDebugOutput": "raw",
+            "svdFile": "auto"
+        },
+        {
+            "name": "gcLogisticCar: Debug (DAPLink, 不编译)",
+            "type": "cortex-debug",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/Debug/gcLogisticCar.elf",
+            "servertype": "openocd",
+            "device": "STM32F407VE",
+            "configFiles": [
+                "interface/cmsis-dap.cfg",
+                "target/stm32f4x.cfg"
+            ],
+            "searchDir": ["C:/msys64/mingw64/share/openocd/scripts"],
+            "openocdPath": "C:/msys64/mingw64/bin/openocd.exe",
+            "armToolchainPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin",
+            "gdbPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",
+            "runToEntryPoint": "main",
+            "showDevDebugOutput": "raw",
+            "svdFile": "auto"
+        },
+        {
+            "name": "gcLogisticCar: Release (J-Link)",
+            "type": "cortex-debug",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/Release/gcLogisticCar.elf",
+            "servertype": "jlink",
+            "device": "STM32F407VE",
+            "interface": "swd",
+            "serverpath": "D:/JLink/JLinkGDBServerCL.exe",
+            "armToolchainPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin",
+            "gdbPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",
+            "runToEntryPoint": "main",
+            "showDevDebugOutput": "raw",
+            "svdFile": "auto"
+        },
+        {
+            "name": "gcLogisticCar: Attach (J-Link)",
+            "type": "cortex-debug",
+            "request": "attach",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/Debug/gcLogisticCar.elf",
+            "servertype": "jlink",
+            "device": "STM32F407VE",
+            "interface": "swd",
+            "serverpath": "D:/JLink/JLinkGDBServerCL.exe",
+            "armToolchainPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin",
+            "gdbPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",
+            "showDevDebugOutput": "raw",
+            "svdFile": "auto"
+        },
+        {
+            "name": "gcLogisticCar: Attach (ST-Link)",
+            "type": "cortex-debug",
+            "request": "attach",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/Debug/gcLogisticCar.elf",
+            "servertype": "openocd",
+            "device": "STM32F407VE",
+            "configFiles": [
+                "interface/stlink.cfg",
+                "target/stm32f4x.cfg"
+            ],
+            "searchDir": ["C:/msys64/mingw64/share/openocd/scripts"],
+            "openocdPath": "C:/msys64/mingw64/bin/openocd.exe",
+            "armToolchainPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin",
+            "gdbPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",
+            "showDevDebugOutput": "raw",
+            "svdFile": "auto"
+        },
+        {
+            "name": "gcLogisticCar: Attach (DAPLink)",
+            "type": "cortex-debug",
+            "request": "attach",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/Debug/gcLogisticCar.elf",
+            "servertype": "openocd",
+            "device": "STM32F407VE",
+            "configFiles": [
+                "interface/cmsis-dap.cfg",
+                "target/stm32f4x.cfg"
+            ],
+            "searchDir": ["C:/msys64/mingw64/share/openocd/scripts"],
+            "openocdPath": "C:/msys64/mingw64/bin/openocd.exe",
+            "armToolchainPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin",
+            "gdbPath": "F:/ST/stm32cubeclt/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",
+            "showDevDebugOutput": "raw",
+            "svdFile": "auto"
+        }
+    ]
+}

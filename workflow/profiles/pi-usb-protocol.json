@@ -1,0 +1,65 @@
+{
+  "_comment": "树莓派 USB-CDC 协议联调档案（当前默认）",
+  "id": "pi-usb-protocol",
+  "title": "树莓派 USB 通讯协议",
+  "description": "PC 端 CDC 6/6 自动化 + RTT 启动日志模式终检",
+  "version": 2,
+
+  "target": {
+    "elf": "build/{preset}/gcLogisticCar.elf",
+    "device": "STM32F407VE",
+    "jlink_speed": 4000
+  },
+
+  "pipeline": {
+    "build": { "enabled": true },
+    "flash": { "enabled": true },
+    "settle": {
+      "enabled": true,
+      "seconds": 3,
+      "label": "等待 USB CDC 枚举"
+    }
+  },
+
+  "host_test": {
+    "enabled": true,
+    "title": "USB 协议主机测试 (6/6)",
+    "runner": "python",
+    "script": "Task/T5_Comm/pi_protocol/pi_protocol_test.py",
+    "extra_args": [],
+    "success_exit_codes": [0],
+    "log_name": "pi-protocol"
+  },
+
+  "observability": {
+    "rtt": {
+      "enabled": true,
+      "requires_probe": "JLink",
+      "tool": "D:/JLink/JLinkRTTLogger.exe",
+      "channel": 0,
+      "capture_seconds": 12,
+      "overlap_with_host_test": true,
+      "patterns": {
+        "required": [
+          "[T9] Watchdog task started",
+          "[T5] Comm task started",
+          "USB CDC RX Task started",
+          "[PI] Protocol initialized"
+        ],
+        "required_any": [
+          "[PI] RX CMD=0x10"
+        ],
+        "forbidden": [
+          "[PI] CRC error"
+        ],
+        "min_lines": 8
+      }
+    }
+  },
+
+  "debug_launch": {
+    "JLink": "gcLogisticCar: Debug (J-Link)",
+    "STLink": "gcLogisticCar: Debug (ST-Link)",
+    "DAPLink": "gcLogisticCar: Debug (DAPLink)"
+  }
+}
