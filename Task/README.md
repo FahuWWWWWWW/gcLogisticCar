@@ -1,5 +1,7 @@
 # Task 模块目录（CubeMX 安全区）
 
+> 团队开发全流程：[`TEAM_DEVELOPMENT_GUIDE.md`](../TEAM_DEVELOPMENT_GUIDE.md)
+
 业务代码与 `Core/Src/freertos.c` 中 CubeMX 生成骨架分离；**每个任务目录结构一致**。
 
 ## 统一目录规范

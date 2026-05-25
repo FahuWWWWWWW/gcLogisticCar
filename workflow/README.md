@@ -1,5 +1,7 @@
 # GC Workflow — 外设联调自动化
 
+> 团队总流程（Git / MR / Task 分工 / 准入标准）：[`TEAM_DEVELOPMENT_GUIDE.md`](../TEAM_DEVELOPMENT_GUIDE.md)
+
 一套 **Profile 驱动** 的验证框架：同一条流水线（编译 → 烧录 → 等待 → 主机测试 → RTT 终检），通过 JSON 档案切换不同外设，而不改 PowerShell 引擎。
 
 ```
