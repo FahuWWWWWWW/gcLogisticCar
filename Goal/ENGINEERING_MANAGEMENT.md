@@ -19,7 +19,9 @@
 | 机会 | 偏摆臂战术（Plan 03/06）可缩短 5s——机械到位后 T6 要跟得上 |
 
 **一句话目标（未来 3 周）**：  
-> 让 Pi 通过 USB **看到真实位姿（EVT_POSE）**，并能 **发 MOV 让车动起来**，闭合误差进 Plan Phase0 指标。
+> 先 **CAN 让底盘四轮转起来**（BSP P0），再让 Pi 通过 USB **看到位姿（EVT_POSE）** 并 **发 MOV**，闭合误差进 Plan Phase0 指标。
+
+**执行器分工（已确认）**：见 [PROJECT_PROGRESS.md §3.5](PROJECT_PROGRESS.md#35-执行器与-bsp硬件已确认2026-05-26) / [BSP/README.md](../BSP/README.md) §0。
 
 ---
 
@@ -40,10 +42,11 @@
 
 ## 3. 四周 Sprint 计划（2026-05-26 起算）
 
-### Sprint 1（第 1 周）— 「传感器进队列」
+### Sprint 1（第 1 周）— 「先转 + 传感器进队列」
 
 | ID | 任务 | 负责人建议 | 完成定义 |
 |----|------|------------|----------|
+| S1-0 | `can.c` Start/Filter + BSP `can/`/`emm_v5/` + T4 低速试转 | 底盘 | 0x01–0x04 使能后四轮转 5s（见 PROGRESS §5 ①–③） |
 | S1-1 | HWT101 驱动 + T1 入 `Queue_IMURawData` | 底盘 | RTT 连续 yaw |
 | S1-2 | CAN 轮速 + T2 入 `Queue_EncoderData` | 底盘 | 四轮速度非零（手推车轮） |
 | S1-3 | T3 移植 `05-simple-fk` 最小 FK | 底盘 | 静态积分无 NaN |

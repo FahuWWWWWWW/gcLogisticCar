@@ -117,12 +117,32 @@ Plan 来源：[`Plan/README.md`](../Plan/README.md) §5。
 | T3_Odometry | 融合 + 积分 | 空循环 | 🔴 **P0 阻塞项** |
 | T4_Chassis_Ctrl | 麦轮 IK/PID | 空循环 | 🔴 依赖 T3 |
 | T5_Comm | USB + 协议 | RX/TX + 协议 + **会话/LED 已验收**；dispatch 仍 ACK | 🟢 传输 / 🟡 业务 |
-| T6_Arm_Ctrl | 臂/爪控制 | 空循环 | 🔴 |
-| T7_Path_Exec | 路径跟踪 | 空循环 | 🔴 依赖 T3/T4 |
+| T6_Arm_Ctrl | 臂/爪/伸缩 | 空循环 | 🔴 P1：见 §3.5 |
+| T7_Path_Exec | 路径跟踪 + 测距 | 空循环 | 🔴 依赖 T3/T4；VL53 先 1 后 4 |
 | T8_Display | OLED/任务码 | 空循环 | 🔴 |
 | T9_Watchdog | 心跳/故障 | 空循环 | 🔴 |
 
 CubeMX 已为 **VL53 XSHUT×4** 等留有引脚（`gpio.c`），但 **无** `Task` 级驱动与测距逻辑。
+
+---
+
+### 3.5 执行器与 BSP（硬件已确认，2026-05-26）
+
+> 详表与移植阶段：**[`BSP/README.md`](../BSP/README.md)** §0、§5–7。
+
+| 节点 | 机构 | 实车 | 软件阶段 |
+|------|------|------|----------|
+| 0x01–0x04 | 麦轮 | Emm CAN | **P0** — `can/` + `emm_v5/`，T2/T4 |
+| 0x05 | 臂云台转向 | Emm CAN | **P1** — T6 位置模式 |
+| 0x06 | 直线模组升降 | Emm CAN | **P1** — T6 位置 + 回零 |
+| 0x07 | 伸缩（备选） | 未接线 | P2 — 与 Servo_F 二选一 |
+| Servo_F | **伸缩（当前）** | TIM14 | **P1** — 角→mm 标定 + 缩限位 |
+| Servo_M / S | 托盘 / 夹爪 | TIM13/12 | **P1** — `bsp_servo` |
+| LED_USR | USB 指示 | GPIO | ✅ T5 `comm_led` |
+| 其它板载 LED | — | **无** | 不移植 `bsp_led` |
+| VL53L0X ×4 | 防撞 | I2C1 | **P1 先 1 颗**验证 → 再扩 4 |
+
+**BSP 仓库状态**：`BSP/*.c` 已入库，**未进 CMake**；P0 只编 `can/` + `emm_v5/`（从旧 `bsp_stepper` 拆分）。
 
 ---
 
@@ -147,10 +167,23 @@ Plan 假设链：  里程计可信 → 巡航可跑 → Pi 发 MOV_CRUISE_TO →
 
 与 [`ENGINEERING_MANAGEMENT.md`](ENGINEERING_MANAGEMENT.md) 中 Sprint 一致；此处为技术拆解。
 
+### 当前一周（建议顺序）— 「先让车转」
+
+| 顺序 | 工作项 | 产出 / 验收 |
+|------|--------|-------------|
+| **①** | `Core/Src/can.c`：Filter + `HAL_CAN_Start` + RX0 中断 | CAN 分析仪或 RTT 可见收帧 |
+| **②** | 拆分并编入 CMake：`BSP/can/`、`BSP/emm_v5/`（删 RX 回显；RTOS 队列） | 工程编译通过 |
+| **③** | T4 最小：`Emm_V5_En_Control` + 四轮低速 `Vel_Control`（0x01–0x04） | **实机四轮能转 5s 后停** |
+| **④** | T2：异步解析 0x35 速度 → `Queue_EncoderData` | 手推车轮 RTT 有速度 |
+| ⑤ | T1 HWT101 + T3 最小 FK（可与 ③ 并行） | 见下表 P0-1、P0-3 |
+
+完成 **①–③** 即可认为 BSP P0 闭环；不要先做臂（0x05/0x06/Servo_F）或 VL53。
+
 ### P0 — 打通「数据 → 位姿 → 协议」（2–3 周，Phase 0 闭环）
 
 | 序号 | 工作项 | Plan 依据 | 产出 / 验收 |
 |------|--------|-----------|-------------|
+| P0-0 | BSP `can/` + `emm_v5/` 移植 + CMake | [`BSP/README.md`](../BSP/README.md) §5 | 编译通过 + ③ 验收 |
 | P0-1 | HWT101 驱动 + `T1` 入队 `Queue_IMURawData` | 00 + Snapshot §7 | RTT 见 yaw @100Hz |
 | P0-2 | Emm_V5 CAN 速度反馈 + `T2` → `Queue_EncoderData` | 00、Snapshot | 四轮速度有效 |
 | P0-3 | 移植简易 FK/互补滤波到 `T3` | `05-simple-fk-implementation.md` | 1×1m 闭合 ≤5cm（手测记录进 QA） |
@@ -164,7 +197,9 @@ Plan 假设链：  里程计可信 → 巡航可跑 → Pi 发 MOV_CRUISE_TO →
 |------|--------|-----------|------|
 | P1-1 | T4 麦轮 IK + 速度环；`MOV_VEL`/`MOV_STOP` 真执行 | 00、01 | 直线/横移 0.5m 可复现 |
 | P1-2 | T7 接收航点队列 + Pure Pursuit 简化版 | 01 | `MOV_CRUISE_TO` 到点 ±50mm |
-| P1-3 | VL53L0X 四向驱动 + 紧急减速 | 01 §1.3.4 | 挡板 20cm 内减速 |
+| P1-3a | VL53L0X **单颗**（`XSHUT_0`）驱动 + 读距 RTT | 01 §1.3.4 | 挡板距离合理 |
+| P1-3b | 扩为 **四向** + 紧急减速 | 01 §1.3.4 | 挡板 20cm 内减速 |
+| P1-3c | T6：`Servo_F` 伸缩标定 + 0x05/0x06 回零 | 05 偏摆臂 | 伸缩/升降各走一次 |
 | P1-4 | `Hostcode/Planning` 占位：发 3 个航点序列脚本 | 01、08 战术 | PC 脚本跑通一段路径 |
 | P1-5 | GM65/任务码 → `DISP_TASKCODE` + T8 | Phase1 | 屏上可见任务码 |
 
@@ -188,8 +223,9 @@ Plan 假设链：  里程计可信 → 巡航可跑 → Pi 发 MOV_CRUISE_TO →
 
 ## 6. 建议阅读与实施顺序（对齐 Plan README）
 
-1. **本周**：`00-chassis-odometry/05-simple-fk-implementation.md` → 落 `T3`  
-2. **下周**：`04-rtos-comm-protocol` §4.3 + 队列接线 → 与 `T5` 联调 `EVT_POSE`  
+1. **本周**：[`BSP/README.md`](../BSP/README.md) §5 → 完成 §5「当前一周」①–③  
+2. **本周并行**：`00-chassis-odometry/05-simple-fk-implementation.md` → 落 `T3`（在 ③ 之后或人手允许时）  
+3. **下周**：`04-rtos-comm-protocol` §4.3 + 队列接线 → 与 `T5` 联调 `EVT_POSE`  
 3. **并行**：硬件按 `05-mechanical-deployment` 完成 Phase0 机械里程碑  
 4. **再后**：`01-chassis-path-planning` 巡航段；Pi 视觉见 `02`/`03`
 
@@ -215,5 +251,6 @@ Plan 假设链：  里程计可信 → 巡航可跑 → Pi 发 MOV_CRUISE_TO →
 |------|------|
 | 2026-05-26 | 首版：对比 Plan vs gcLogisticCar 实施态，定义 P0–P2 |
 | 2026-05-26 | T5：USB-CDC 会话/DTR/LED 联调闭环；`pi-host-usb` 6/6 稳定；QA 归纳 `USB-CDC-LED-SESSION-LESSONS.md`；模块 04 完成度 35%→45% |
+| 2026-05-26 | 执行器表：0x05 云台、0x06 升降、伸缩实车 Servo_F；VL53 先 1 后 4；无板载三 LED；§3.5 + §5 当前一周 |
 
 *下次更新时请修改 §2 阶段判定、§3 完成度百分比，并在 §8 追加一行。*

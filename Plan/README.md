@@ -138,3 +138,20 @@
 ## 7. 实施进度跟踪（代码仓库）
 
 方案文档在 `Plan/`；**固件实施进度、差距分析与 Sprint** 见 **[`Goal/`](../Goal/README.md)**（优先于 `docs/PROJECT-STATUS-SNAPSHOT.md`）。
+
+### 7.1 实机执行器（与 Plan 分工对照）
+
+> 拨码与接线已确认；细节见 **[`BSP/README.md`](../BSP/README.md)**。
+
+| 节点 | 机构 | 控制 | 固件优先级 |
+|------|------|------|------------|
+| CAN 0x01–0x04 | 麦轮底盘 | Emm 速度环 | **P0 — 先让车转** |
+| CAN 0x05 | 臂云台 | Emm 位置 | P1 |
+| CAN 0x06 | 直线升降 | Emm 位置 | P1 |
+| CAN 0x07 | 伸缩（备选） | 未接 | P2 |
+| Servo_F | **伸缩（当前实车）** | PWM | P1（角→mm 标定） |
+| Servo_M / S | 托盘 / 夹爪 | PWM | P1 |
+| VL53 ×4（目标） | 防撞 | I2C1 | P1 **先 1 颗**验证 |
+| LED_USR | USB 会话 | T5 | ✅ 已完成 |
+
+**当前编码焦点**：[`Goal/PROJECT_PROGRESS.md`](../Goal/PROJECT_PROGRESS.md) §5「当前一周」①–③（CAN + BSP + T4 试转）。

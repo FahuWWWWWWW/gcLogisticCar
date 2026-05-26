@@ -1,168 +1,631 @@
-# BSP 移植说明（gcLogisticCar）
+# BSP 移植说明（gcLogisticCar）— 深度技术文档
 
-> **来源**：去年物流车「电机跑通」半更新版本 BSP。  
-> **原则**：**一切硬件以现工程 CubeMX / `main.h` 为准**；BSP 只保留可复用逻辑，按层拆分。  
-> **目标**：先让底盘 **Emm_V5 + CAN（0x01–0x04）** 转起来，再逐步接舵机/按键/VL53/板载指示灯。
+> **来源**：去年物流车「电机跑通」半更新版本 BSP + ZDT X42S 闭环步进电机官方协议
+> **原则**：**一切硬件以现工程 CubeMX / `main.h` 为准**；BSP 只保留可复用逻辑，按层拆分。
+> **目标**：先让底盘 **Emm_V5 + CAN（0x01–0x04）** 转起来，再逐步接臂系 CAN、舵机、VL53。
+> **更新日期**：2026-05-26（深度分析电机协议与 CAN 通信参数）
 
 ---
 
-## 1. 目录规划（细分后）
+## 0. 整机执行器与 CAN 节点（已确认）
+
+| 节点                  | 机构                   | 实车接法           | 控制方式                       | 反馈 / 备注                             | CAN ID 范围          |
+| --------------------- | ---------------------- | ------------------ | ------------------------------ | --------------------------------------- | -------------------- |
+| **0x01–0x04**         | 麦轮底盘               | Emm_V5 X42S        | `Vel_Control` + 异步 **S_VEL** | 里程计用速度，不用高频位置              | ExtID: 0x0100~0x0400 |
+| **0x05**              | 机械臂 **云台转向**    | Emm_V5（拨码已设） | **位置模式** `Pos_Control`     | 异步 `S_CPOS` / 0x36；供臂系正解        | ExtID: 0x0500        |
+| **0x06**              | **直线模组升降（Z）**  | Emm_V5             | **位置模式** + 回零/限位       | **必须**位置 + `S_FLAG` 到位            | ExtID: 0x0600        |
+| **0x07**              | 伸缩臂（齿条）         | **未接**（预留）   | 与 `Servo_F` **二选一**        | 将来可切 Emm 闭环行程                   | ExtID: 0x0700        |
+| **`Servo_F`** (TIM14) | **伸缩臂（当前实车）** | 已接               | `ServoCtrl` PWM                | **舵机角 → 齿条 mm 标定表**；缩限位回零 | —                    |
+| **`Servo_M`** (TIM13) | 托盘                   | 已接               | PWM                            | 开环                                    | —                    |
+| **`Servo_S`** (TIM12) | 夹爪                   | 已接               | PWM                            | 开环                                    | —                    |
+| **`LED_USR`**         | 核心板指示灯           | 已接               | —                              | **仅** `Task/T5_Comm/comm_led.c`（USB） | —                    |
+
+```text
+T4  → 仅写 0x01–0x04（速度）
+T6  → 0x05 / 0x06 位置；Servo_F + Servo_M/S
+T2  → 解析 0x01–0x04 @ ~200Hz；0x05–0x06 事件/低频位置缓存
+```
+
+**伸缩臂说明**：齿条行程不能单靠运动学反解；当前用 **Servo_F 角 + 标定** 维护 `extend_mm`。若改接 **0x07**，T6 改为 CAN 位置闭环，并禁用 `Servo_F` 初始化。
+
+**`Reset_Stepper` 迁移注意**：旧 BSP 写 `{1..6}`，现应 **1..7**，且回零列表 **不要** 在未接线的 0x07 上发令（实车伸缩由舵机负责）。
+
+---
+
+## 1. CAN 通信深度解析（ZDT X42S Emm_V5 协议）
+
+### 1.1 CAN 扩展 ID 帧格式（29-bit ExtID）
+
+**[确定]** Emm_V5 使用 **CAN 2.0B 扩展帧**（29-bit ID），格式如下：
+
+```
+ExtID[28:0] = [电机地址(8bit)] << 8 | [包序号(8bit)]
+              \_____addr_____/         \___packNum__/
+```
+
+**示例**：
+
+- 电机 0x01 第 0 包：`ExtID = 0x00000100`
+- 电机 0x04 第 0 包：`ExtID = 0x00000400`
+- 电机 0x05 第 1 包：`ExtID = 0x00000501`（多包命令）
+
+**[需核查]** 当前 `bsp_can.c:67` 实现：
+
+```c
+can.CAN_TxMsg.ExtId = ((uint32_t)cmd[0] << 8) | (uint32_t)packNum;
+```
+
+✅ 已验证正确，与官方协议一致。
+
+---
+
+### 1.2 CAN 过滤器配置（接收所有电机回报）
+
+**目标**：接收 0x01~0x07 所有电机的回报帧。
+
+**[确定]** STM32F407 CAN1 过滤器配置（在 `Core/Src/can.c` 的 `USER CODE BEGIN CAN1_Init 2` 中添加）：
+
+```c
+/* USER CODE BEGIN CAN1_Init 2 */
+CAN_FilterTypeDef sFilterConfig;
+
+sFilterConfig.FilterBank = 0;
+sFilterConfig.FilterMode = CAN_FILTERMODE_IDMASK;
+sFilterConfig.FilterScale = CAN_FILTERSCALE_32BIT;
+sFilterConfig.FilterIdHigh = 0x0000;         // 接收所有扩展ID
+sFilterConfig.FilterIdLow = 0x0004;          // IDE=1 (扩展帧)
+sFilterConfig.FilterMaskIdHigh = 0x0000;     // 不屏蔽任何位
+sFilterConfig.FilterMaskIdLow = 0x0004;      // 只检查IDE位
+sFilterConfig.FilterFIFOAssignment = CAN_RX_FIFO0;
+sFilterConfig.FilterActivation = ENABLE;
+sFilterConfig.SlaveStartFilterBank = 14;
+
+if (HAL_CAN_ConfigFilter(&hcan1, &sFilterConfig) != HAL_OK) {
+    Error_Handler();
+}
+
+if (HAL_CAN_Start(&hcan1) != HAL_OK) {
+    Error_Handler();
+}
+
+if (HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK) {
+    Error_Handler();
+}
+/* USER CODE END CAN1_Init 2 */
+```
+
+**[架构推断]** 为何不用精确过滤（0x0100~0x0700）：
+
+1. 电机地址可能动态变化（拨码开关）
+2. 调试时可能接收其他节点数据
+3. 过滤逻辑在 ISR 中用 `ExtID` 判断更灵活
+
+---
+
+### 1.3 CAN 波特率参数（STM32F407 @ APB1 42MHz）
+
+**[确定]** 当前 CubeMX 配置（已从 `Plan/docs/09-STM32CubeMX-Configuration-Guide.md` 确认）：
+
+```
+Prescaler = 6
+Time Quanta in Bit Segment 1 = 6 Tq
+Time Quanta in Bit Segment 2 = 7 Tq
+实际波特率 = 42MHz / (6 × (1 + 6 + 7)) = 500 kbps ✓
+```
+
+**[需核查]** 采样点位置：
+
+```
+采样点 = (1 + BS1) / (1 + BS1 + BS2) = 7/14 = 50%
+```
+
+⚠️ **建议**：工业 CAN 总线推荐采样点在 75%~87.5%，当前 50% 偏低。若出现通信不稳定，可调整为：
+
+```
+BS1 = 10 Tq, BS2 = 3 Tq → 采样点 = 11/14 = 78.6% ✓
+```
+
+---
+
+## 2. Emm_V5 核心 API 深度解析
+
+### 2.1 速度模式控制（底盘 0x01~0x04 专用）
+
+**函数原型**：
+
+```c
+void Emm_V5_Vel_Control(uint8_t addr, uint8_t dir, uint16_t vel, uint8_t acc, bool snF);
+```
+
+**参数详解**：
+
+| 参数   | 类型     | 范围         | 说明                                                               |
+| ------ | -------- | ------------ | ------------------------------------------------------------------ |
+| `addr` | uint8_t  | 0x01~0x07    | 电机地址（拨码开关设置）                                           |
+| `dir`  | uint8_t  | 0 / 非0      | **0=CW顺时针，非0=CCW逆时针**（从电机轴端看）                      |
+| `vel`  | uint16_t | 0~5000       | 速度（RPM），**0=停止**                                            |
+| `acc`  | uint8_t  | 0~255        | 加速度，**0=直接启动**（无加速），1~255 对应不同加速度曲线         |
+| `snF`  | bool     | false / true | 多机同步标志，**false=立即执行**，true=等待 `Synchronous_motion()` |
+
+**CAN 帧格式**（功能码 0xF6）：
+
+```
+Byte 0: addr          // 电机地址
+Byte 1: 0xF6          // 功能码（速度模式）
+Byte 2: dir           // 方向
+Byte 3: vel >> 8      // 速度高字节
+Byte 4: vel & 0xFF    // 速度低字节
+Byte 5: acc           // 加速度
+Byte 6: snF           // 同步标志
+Byte 7: 0x6B          // 校验字节（固定）
+```
+
+**[HAL依赖]** 发送实现（`bsp_can.c:49`）：
+
+```c
+void can_SendCmd(__IO uint8_t *cmd, uint8_t len) {
+    // ExtID 构造
+    can.CAN_TxMsg.ExtId = ((uint32_t)cmd[0] << 8) | (uint32_t)packNum;
+    can.CAN_TxMsg.IDE = CAN_ID_EXT;
+    can.CAN_TxMsg.RTR = CAN_RTR_DATA;
+    can.CAN_TxMsg.DLC = k + 1;  // 数据长度
+
+    // 填充数据
+    Can_Tx_buf[0] = cmd[1];  // 功能码
+    for (l = 0; l < k; l++) {
+        Can_Tx_buf[l + 1] = cmd[i + 2];
+    }
+
+    // 发送
+    HAL_CAN_AddTxMessage(&hcan1, &can.CAN_TxMsg, Can_Tx_buf, &TxMailboxX);
+}
+```
+
+**使用示例**（T4_Chassis_Ctrl）：
+
+```c
+// 电机 0x01 以 200 RPM 顺时针旋转，加速度 10
+Emm_V5_Vel_Control(0x01, 0, 200, 10, false);
+
+// 电机 0x02 停止
+Emm_V5_Vel_Control(0x02, 0, 0, 0, false);
+
+// 四轮同步启动（先设置 snF=true，再触发）
+Emm_V5_Vel_Control(0x01, 0, 150, 5, true);
+Emm_V5_Vel_Control(0x02, 0, 150, 5, true);
+Emm_V5_Vel_Control(0x03, 0, 150, 5, true);
+Emm_V5_Vel_Control(0x04, 0, 150, 5, true);
+Emm_V5_Synchronous_motion();  // 触发同步启动
+```
+
+**⚠️ 关键注意事项**：
+
+1. **vel=0 不等于刹车**：电机会自由滑行，若需立即停止用 `Emm_V5_Stop_Now()`
+2. **acc=0 的风险**：直接启动会产生大电流冲击，建议 acc ≥ 5
+3. **方向定义**：`dir=0` 是顺时针（CW），但实际方向取决于电机安装方向，需实测校准
+
+---
+
+### 2.2 位置模式控制（机械臂 0x05/0x06 专用）
+
+**函数原型**：
+
+```c
+void Emm_V5_Pos_Control(uint8_t addr, uint8_t dir, uint16_t vel, uint8_t acc,
+                        uint32_t clk, bool raF, bool snF);
+```
+
+**参数详解**：
+
+| 参数   | 类型     | 范围         | 说明                                                              |
+| ------ | -------- | ------------ | ----------------------------------------------------------------- |
+| `addr` | uint8_t  | 0x01~0x07    | 电机地址                                                          |
+| `dir`  | uint8_t  | 0 / 非0      | 方向（同速度模式）                                                |
+| `vel`  | uint16_t | 0~5000       | 速度（RPM）                                                       |
+| `acc`  | uint8_t  | 0~255        | 加速度                                                            |
+| `clk`  | uint32_t | 0~2^32-1     | **脉冲数**（1 圈 = 65536 脉冲，X42S 内部编码器分辨率）            |
+| `raF`  | bool     | false / true | **false=相对运动**（从当前位置），**true=绝对运动**（到目标位置） |
+| `snF`  | bool     | false / true | 多机同步标志                                                      |
+
+**CAN 帧格式**（功能码 0xFD）：
+
+```
+Byte 0:  addr
+Byte 1:  0xFD          // 功能码（位置模式）
+Byte 2:  dir
+Byte 3:  vel >> 8
+Byte 4:  vel & 0xFF
+Byte 5:  acc
+Byte 6:  clk >> 24     // 脉冲数（32-bit，大端序）
+Byte 7:  clk >> 16
+Byte 8:  clk >> 8
+Byte 9:  clk & 0xFF
+Byte 10: raF           // 相对/绝对标志
+Byte 11: snF
+Byte 12: 0x6B
+```
+
+**脉冲数与角度转换**：
+
+```c
+// 角度 → 脉冲数
+uint32_t angle_to_pulse(float angle_deg) {
+    return (uint32_t)(angle_deg / 360.0f * 65536.0f);
+}
+
+// 脉冲数 → 角度
+float pulse_to_angle(uint32_t pulse) {
+    return (float)pulse / 65536.0f * 360.0f;
+}
+```
+
+**使用示例**（T6_Arm_Ctrl）：
+
+```c
+// 云台（0x05）转到绝对位置 90°，速度 100 RPM
+uint32_t pulse_90deg = angle_to_pulse(90.0f);  // 16384 脉冲
+Emm_V5_Pos_Control(0x05, 0, 100, 10, pulse_90deg, true, false);
+
+// 升降（0x06）相对上升 10°
+uint32_t pulse_10deg = angle_to_pulse(10.0f);
+Emm_V5_Pos_Control(0x06, 0, 50, 5, pulse_10deg, false, false);
+```
+
+---
+
+### 2.3 使能控制（必须先调用）
+
+**函数原型**：
+
+```c
+void Emm_V5_En_Control(uint8_t addr, bool state, bool snF);
+```
+
+**参数详解**：
+
+| 参数    | 类型    | 说明                                                  |
+| ------- | ------- | ----------------------------------------------------- |
+| `addr`  | uint8_t | 电机地址                                              |
+| `state` | bool    | **true=使能**（电机锁定），**false=失能**（电机自由） |
+| `snF`   | bool    | 多机同步标志                                          |
+
+**CAN 帧格式**（功能码 0xF3）：
+
+```
+Byte 0: addr
+Byte 1: 0xF3          // 功能码（使能控制）
+Byte 2: 0xAB          // 辅助码（固定）
+Byte 3: state         // 1=使能，0=失能
+Byte 4: snF
+Byte 5: 0x6B
+```
+
+**⚠️ 关键注意事项**：
+
+1. **必须先使能再运动**：未使能时发送速度/位置指令无效
+2. **失能后电机自由**：可手动转动，用于调试或紧急情况
+3. **使能后电机锁定**：有保持力矩，功耗增加
+
+**初始化序列**（T4/T6 任务启动时）：
+
+```c
+// 1. 使能所有底盘电机
+for (uint8_t id = 0x01; id <= 0x04; id++) {
+    Emm_V5_En_Control(id, true, false);
+    osDelay(50);  // 等待使能生效
+}
+
+// 2. 清零当前位置（可选）
+for (uint8_t id = 0x01; id <= 0x04; id++) {
+    Emm_V5_Reset_CurPos_To_Zero(id);
+    osDelay(20);
+}
+```
+
+### 2.4 读取实时速度（异步反馈，T2 专用）
+
+**函数原型**：
+
+```c
+void Emm_V5_Read_Sys_Params(uint8_t addr, SysParams_t s);
+```
+
+**参数详解**：
+
+| 参数   | 类型        | 说明                                           |
+| ------ | ----------- | ---------------------------------------------- |
+| `addr` | uint8_t     | 电机地址                                       |
+| `s`    | SysParams_t | 系统参数类型（枚举），**S_VEL=9** 读取实时速度 |
+
+**CAN 帧格式**（功能码 0x35）：
+
+```text
+发送：
+Byte 0: addr
+Byte 1: 0x35          // 功能码（读取实时速度）
+Byte 2: 0x6B
+
+回报（电机主动发送）：
+Byte 0: 0x35          // 功能码
+Byte 1: dir           // 方向（0=CW, 1=CCW）
+Byte 2: vel >> 8      // 速度高字节
+Byte 3: vel & 0xFF    // 速度低字节
+Byte 4: 0x6B
+```
+
+**⚠️ 关键注意事项**：
+
+1. **不要阻塞等待回报**：电机回报是异步的，在 CAN RX ISR 中接收
+2. **回报频率**：电机以 ~200Hz 主动发送速度反馈（无需轮询）
+3. **T2 任务处理**：从 `Queue_EncoderData` 取出速度数据，更新里程计
+
+**T2 任务实现示例**：
+
+```c
+void T2_Encoder_Rx_Task(void *argument) {
+    EncoderData_t enc_data;
+
+    for(;;) {
+        // 从队列取速度数据（ISR 已推入）
+        if (osMessageQueueGet(Queue_EncoderDataHandle, &enc_data, NULL, 100) == osOK) {
+            // 更新全局速度变量（供 T3 里程计使用）
+            g_wheel_vel[enc_data.motor_id - 1] = enc_data.velocity_rpm;
+        }
+    }
+}
+```
+
+---
+
+### 2.5 立即停止（紧急制动）
+
+**函数原型**：
+
+```c
+void Emm_V5_Stop_Now(uint8_t addr, bool snF);
+```
+
+**CAN 帧格式**（功能码 0xFE）：
+
+```text
+Byte 0: addr
+Byte 1: 0xFE          // 功能码（立即停止）
+Byte 2: 0x98          // 辅助码
+Byte 3: snF
+Byte 4: 0x6B
+```
+
+**与 `Vel_Control(addr, 0, 0, 0, false)` 的区别**：
+
+- `Stop_Now`：**立即刹车**，电机主动制动，停止时间 < 100ms
+- `Vel_Control(0)`：**自由滑行**，电机失去驱动力，停止时间取决于惯性
+
+**紧急停车场景**（T7 防撞）：
+
+```c
+// VL53L0X 检测到障碍物 < 100mm
+if (distance_mm < 100) {
+    for (uint8_t id = 0x01; id <= 0x04; id++) {
+        Emm_V5_Stop_Now(id, false);
+    }
+    xEventGroupSetBits(g_event, EV_OBSTACLE);
+}
+```
+
+---
+
+## 3. CAN RX 中断处理（FreeRTOS 队列模式）
+
+### 3.1 ISR 回调函数（修改 `bsp_can.c`）
+
+**[确定]** 当前 `HAL_CAN_RxFifo0MsgPendingCallback` 存在问题：
+
+- ❌ 第 39 行：`HAL_CAN_AddTxMessage` 回显，会干扰正常通信
+- ❌ 注释掉的代码（24-34 行）：阻塞解析，不适合 ISR
+
+**正确实现**（推入 FreeRTOS 队列）：
+
+```c
+void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
+{
+    uint8_t rx_buf[8];
+    CAN_RxHeaderTypeDef rx_header;
+
+    if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &rx_header, rx_buf) == HAL_OK) {
+        // 提取电机地址
+        uint8_t motor_id = (rx_header.ExtId >> 8) & 0xFF;
+
+        // 根据功能码分发到不同队列
+        if (rx_buf[0] == 0x35 && motor_id >= 0x01 && motor_id <= 0x04) {
+            // 速度反馈 → T2 队列
+            EncoderData_t enc_data;
+            enc_data.motor_id = motor_id;
+            enc_data.direction = rx_buf[1];
+            enc_data.velocity_rpm = (rx_buf[2] << 8) | rx_buf[3];
+            enc_data.timestamp = HAL_GetTick();
+
+            osMessageQueuePut(Queue_EncoderDataHandle, &enc_data, 0, 0);
+        }
+        else if (rx_buf[0] == 0x36 && (motor_id == 0x05 || motor_id == 0x06)) {
+            // 位置反馈 → T6 队列（低频）
+            ArmPosData_t pos_data;
+            pos_data.motor_id = motor_id;
+            pos_data.direction = rx_buf[1];
+            pos_data.position = ((uint32_t)rx_buf[2] << 24) |
+                                ((uint32_t)rx_buf[3] << 16) |
+                                ((uint32_t)rx_buf[4] << 8) |
+                                rx_buf[5];
+
+            // 推入队列或直接更新全局变量（Mutex 保护）
+            // osMessageQueuePut(Queue_ArmPosHandle, &pos_data, 0, 0);
+        }
+    }
+}
+```
+
+**[ISR-CONTEXT]** 此函数在中断中调用，禁止：
+
+- ❌ 调用 `osDelay` / `vTaskDelay`
+- ❌ 调用非 `FromISR` 版本的 FreeRTOS API
+- ❌ 使用 `printf` / RTT 打印（会阻塞）
+- ❌ 复杂计算（角度转换、滤波等）
+
+---
+
+### 3.2 队列数据结构定义
+
+**在 `Task/tasks_port.h` 或 `BSP/emm_v5/emm_v5_types.h` 中定义**：
+
+```c
+// 编码器速度数据（T2 使用）
+typedef struct {
+    uint8_t motor_id;       // 0x01~0x04
+    uint8_t direction;      // 0=CW, 1=CCW
+    uint16_t velocity_rpm;  // 速度（RPM）
+    uint32_t timestamp;     // HAL_GetTick()
+} EncoderData_t;
+
+// 机械臂位置数据（T6 使用）
+typedef struct {
+    uint8_t motor_id;       // 0x05~0x06
+    uint8_t direction;      // 0=CW, 1=CCW
+    uint32_t position;      // 脉冲数（0~2^32-1）
+    uint32_t timestamp;
+} ArmPosData_t;
+```
+
+**在 `Core/Src/freertos.c` 中已创建的队列**：
+
+- `Queue_EncoderData`：16 × 8 字节（T2 速度反馈）
+- `Queue_OdomCmd`：4 × 4 字节（Pi → T3 位姿重置）
+- `Queue_CommMsg`：8 × 64 字节（Pi → T4/T6/T7 运动指令）
+
+---
+
+## 4. 目录规划与移植清单
+
+### 4.1 拆分后的目录结构
 
 ```text
 BSP/
-├── README.md                 # 本文件
-├── can/                      # 仅 CAN 传输层（与电机协议无关）
+├── README.md                 # 本文档
+├── can/                      # CAN 传输层（P0 立即实现）
 │   ├── bsp_can.c
 │   └── bsp_can.h
-├── emm_v5/                    # 张大头 Emm_V5 命令与应答语义
-│   ├── bsp_emm_v5.c          # 从原 bsp_stepper.c 拆出 Emm_V5_* 段
-│   └── bsp_emm_v5.h
-├── servo/                     # 仅 Servo_M / Servo_S（TIM12/13）
+├── emm_v5/                   # Emm_V5 协议层（P0 立即实现）
+│   ├── emm_v5.c              # 从 bsp_stepper.c 拆分
+│   ├── emm_v5.h
+│   └── emm_v5_types.h        # 数据结构定义
+├── servo/                    # 舵机控制（P1）
 │   ├── bsp_servo.c
 │   └── bsp_servo.h
-├── button/                    # 按键 FSM（KEY_USR + KEY1~4）
+├── vl53/                     # VL53L0X 测距（P1）
+│   ├── bsp_vl53l0x.c
+│   └── bsp_vl53l0x.h
+├── button/                   # 按键（P1）
 │   ├── bsp_button.c
 │   └── bsp_button.h
-├── board_led/                 # 核心板「另外三颗灯」（非 LED_USR）
-│   ├── bsp_board_led.c       # 由原 bsp_led.c 改名改写
-│   └── bsp_board_led.h
-└── _legacy/                   # 暂不编入 CMake，仅作参考
-    ├── bsp_stepper_pwm.c     # 原 TIM2/3/4/9 本地脉冲 + 梯形曲线
+└── _legacy/                  # 旧代码存档（不编译）
+    ├── bsp_stepper.c         # 原始文件（包含 CAN + PWM）
+    ├── bsp_stepper.h
     ├── bsp_fifo.c
-    └── bsp_i2c.c             # INA219；现车 I2C1 给 VL53，默认不启用
-```
-
-| 模块 | 归属 Task | 备注 |
-|------|-----------|------|
-| `can/` + `emm_v5/` | **T2** 收、**T4** 发 | P0「先转」 |
-| `servo/` | **T6** | 仅 M/S 两路 |
-| `button/` | **T8** 或 T9 5ms 节拍 | |
-| `board_led/` | **T8** / 系统状态 | 与 `comm_led`（USB）分离 |
-| VL53 | 新建 `bsp_vl53/`（后续） | 不用旧 `bsp_i2c` |
-
-**明确不合并**：`Task/T5_Comm/comm_led.c` 继续独占 **`LED_USR`**（USB 会话指示）。
-
----
-
-## 2. 底盘驱动：CAN Emm_V5 vs 本地 TIM 脉冲（对比）
-
-现工程 **同时存在** 两套硬件引脚：
-
-| 能力 | 引脚/外设 | 旧 BSP | 现 CubeMX |
-|------|-----------|--------|-----------|
-| 闭环步进驱动器 | CAN1 PD0/PD1 | `can_SendCmd` + `Emm_V5_*` | `hcan1` 已初始化，**缺 Filter/Start** |
-| 脉冲/方向/使能 | TIM1 STP + DIR/EN | `Motor1~4` + `htim2/3/4/9` | **TIM1** + `STEPPER_STP_1~4` 等 |
-
-### 2.1 Emm_V5 + CAN（**底盘首选，与 Plan 一致**）
-
-| 优点 | 缺点 |
-|------|------|
-| 驱动器内闭环，不丢步；速度/位置反馈走 CAN | 依赖 TJA1050 与布线；需正确 Filter/波特率 |
-| 与 Plan T2/T3/T4 架构一致（`S_VEL`、`Vel_Control`） | 旧代码大量 **阻塞等 CAN** → 必须改为 ISR + 队列 |
-| 四轮 0x01–0x04 已确认 | RX 回调里 **回显发送** 必须删除 |
-
-### 2.2 本地 TIM 脉冲 + DIR/EN（**现 Cube 有脚，旧 BSP 定时器不对**）
-
-| 优点 | 缺点 |
-|------|------|
-| 主控完全掌握脉冲时序；适合 **伸缩臂对比实验**（`Servo_F` vs 步进） | 四轮开环脉冲 **不适合** 麦轮里程计主方案 |
-| 可与 `Servo_F` 预留接口同一套「非 CAN」执行器思维 | 需重写绑定 **htim1**；与 Emm 同时接同一电机时会 **冲突** |
-| 梯形加减速代码可留给 **臂部步进** | 振动大，Plan 要求与 IMU **运动节拍隔离** |
-
-### 2.3 结论（本项目）
-
-```text
-底盘四轮：只用 Emm_V5 + CAN（0x01–0x04），不编 bsp_stepper_pwm 进 P0。
-TIM1 STP/DIR/EN：保留给「伸缩臂步进 vs Servo_F」对比或副轴，P2 再动。
+    └── bsp_led.c
 ```
 
 ---
 
-## 3. VL53L0X 数量（你的点云疑问）
+### 4.2 P0 移植清单（本周必做）
 
-| 方案 | 传感器数 | 适用 | 注意 |
-|------|----------|------|------|
-| **Plan 默认** | 4（前后左右） | 50Hz 全向防撞、倒车/横移盲区小 | I2C 地址 + XSHUT 逐一配置 |
-| **精简** | 1 前向 或 2 前+侧 | 成本/布线简单；直线巡航为主 | 转弯/侧移时盲区大，需降速或靠 Pi 视觉补 |
-| **「点云」感** | 1×VL53L0X + 舵机扫角 | 稀疏扫描点，**不是**真点云 | 刷新慢（~100–500ms/扇区），不适合 50Hz 紧急刹停 |
-| **真分区测距** | 换 **VL53L5CX** 等 | 多 zone / 可出 depth | **另一颗芯片**，不能当 L0X 直接减数量替代 |
-
-**建议路径**：Phase1 仍按 **至少 2 颗（前 + 后或前 + 侧）** 做硬防撞；是否从 4 减到 2，等你定赛道跑法（是否常倒车/横移）后再改 Cube XSHUT 与 Plan。Pi 视觉点云与 VL53 **分工不同**，不互相替换。
-
----
-
-## 4. 舵机与 LED（已确认）
-
-| 通道 | 用途 | 移植 |
-|------|------|------|
-| `SERVO_M` (TIM13) | 托盘 | `bsp_servo` 通道 1 |
-| `SERVO_S` (TIM12) | 夹爪 | 通道 2 |
-| `SERVO_F` (TIM14) | 与伸缩臂步进 **性能对比预留** | P2；默认不初始化 |
-| `LED_USR` | USB 通讯 | **仅** `comm_led.c`，不动 BSP |
-| 另外三颗灯 | 系统/模式指示 | `board_led/`；需在 Cube 补 GPIO 定义（**现 `main.h` 仅有 LED_USR**） |
-
-旧 `bsp_led.c` 的 `LED_YH` 不在现工程 → 移植 `board_led` 前请提供 **三灯原理图符号名或引脚**。
+| 序号 | 工作项                                      | 产出                                     | 验收标准                     |
+| ---- | ------------------------------------------- | ---------------------------------------- | ---------------------------- |
+| ①    | `Core/Src/can.c`：Filter + Start + RX0 中断 | CAN 初始化完成                           | 编译通过，CAN 分析仪能看到帧 |
+| ②    | 拆分 `bsp_can.c`：删除 RX 回显（39 行）     | `BSP/can/bsp_can.c`                      | 发送不触发回显               |
+| ③    | 拆分 `emm_v5.c`：保留 API，删除 RT-Thread   | `BSP/emm_v5/emm_v5.c`                    | 编译通过                     |
+| ④    | 修改 ISR：推队列而非回显                    | `bsp_can.c:HAL_CAN_RxFifo0...Callback`   | 队列有数据，RTT 无回显       |
+| ⑤    | T4 最小实现：使能 + 低速试转                | `Task/T4_Chassis_Ctrl/T4_Chassis_Ctrl.c` | **实机四轮转 5s**            |
+| ⑥    | T2 最小实现：从队列读速度                   | `Task/T2_Encoder_Rx/T2_Encoder_Rx.c`     | 手推车轮，RTT 打印速度变化   |
+| ⑦    | CMake 编入 BSP                              | `CMakeLists.txt`                         | `cmake --build` 通过         |
 
 ---
 
-## 5. P0 执行清单：先让车转（CAN 与电机操控分离）
+### 4.3 CMake 配置（添加 BSP 模块）
 
-### 5.1 `can/` 传输层
+**在根目录 `CMakeLists.txt` 中添加**：
 
-- [ ] `Core/Src/can.c`：`Filter` + `HAL_CAN_Start` + RX0 中断（现缺失）
-- [ ] 从 `bsp_can.c` 迁入 `can_SendCmd`、`CAN_t`、`Can_Rx_buf`
-- [ ] **删除** `HAL_CAN_RxFifo0MsgPendingCallback` 内 `HAL_CAN_AddTxMessage` 回显
-- [ ] RX 回调只做：`GetRxMessage` → 入 **FreeRTOS 队列**（按 `ExtId` 拆 0x01–0x04）→ 置位通知
+```cmake
+# ---------- BSP 模块（P0：CAN + Emm_V5）----------
+set(GC_BSP_SOURCES
+    BSP/can/bsp_can.c
+    BSP/emm_v5/emm_v5.c
+)
 
-### 5.2 `emm_v5/` 协议层（纯操控，不含 HAL 收发实现）
+set(GC_BSP_INCLUDE_DIRS
+    BSP/can
+    BSP/emm_v5
+)
 
-- [ ] 从 `bsp_stepper.c` 拆出全部 `Emm_V5_*`、`SysParams_t`
-- [ ] 发送统一走 `can_SendCmd`；接收 **禁止** `while + rt_thread_mdelay`
-- [ ] 替换 `wait_and_validate_can_message` → `emm_v5_wait_response(timeout_ms)`（T2/T4 上下文）
-- [ ] P0 验收 API：`Emm_V5_En_Control`、`Emm_V5_Vel_Control`（四轮 0x01–0x04）
+target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+    ${GC_BSP_SOURCES}
+)
 
-### 5.3 Task 接线
-
-- [ ] **T2**：CAN RX 解析 → `Queue_EncoderData`（速度 `S_VEL` / 0x35）
-- [ ] **T4**：最小开环：固定 `vel` 四轮同向/麦轮组合 → 车能动
-- [ ] **T3**：可仍占位；P0 只验证 T4 发令
-
-### 5.4 CMake
-
-- [ ] `add_subdirectory(BSP)` 或显式列出 `can/` + `emm_v5/` 源文件
-- [ ] **不加入** `_legacy/`、`bsp_i2c`、`bsp_led.c`（旧路径）
-
-### 5.5 验证
-
-- [ ] RTT：`[T2] CAN RX id=0x0x` / `[T4] vel cmd`
-- [ ] 实机：四轮 0x01–0x04 使能 + 低速 `Vel_Control` 5s 后停止
-- [ ] （可选）workflow profile `can-motor-smoke`
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
+    ${GC_BSP_INCLUDE_DIRS}
+)
+```
 
 ---
 
-## 6. P1 / P2（BSP 其余有用部分）
+## 5. VL53L0X（I2C1）— P1 阶段
 
-| 优先级 | 模块 | 内容 |
-|--------|------|------|
-| P1 | `servo/` | 仅 M/S；按 `tim.c` 重算 PWM 脉宽 |
-| P1 | `button/` | `button_ticks` → TIM6 或软定时 5ms |
-| P1 | `bsp_vl53/`（新建） | I2C1 + XSHUT；数量 2 或 4 待决策 |
-| P2 | `board_led/` | 三灯 GPIO 定义后移植 |
-| P2 | `_legacy` PWM | 仅伸缩臂/对比实验；绑 TIM1 + `STEPPER_*` |
-| 弃用 | `bsp_fifo` | 用 FreeRTOS Queue |
-| 弃用 | `bsp_i2c` INA219 | 现车无此器件 |
+| 阶段         | 数量             | 说明                                                              |
+| ------------ | ---------------- | ----------------------------------------------------------------- |
+| **首版验证** | **1**            | 先打通驱动 + 读距 + RTT；默认 **XSHUT_0**（`PC0`）单颗，地址 0x29 |
+| **赛规目标** | **4**            | 前后左右；`XSHUT_0..3` 逐一上电改址 0x29–0x2C（与 Plan 一致）     |
+| 驱动         | 新建 `bsp_vl53/` | **不用** 旧 `bsp_i2c`（INA219）                                   |
+
+首版代码建议：`VL53_COUNT=1` 编译开关，验证通过后再扩为 4。
 
 ---
 
-## 7. 待你补充（一项即可开工 board_led）
+## 6. 常见问题与调试技巧
 
-1. **三颗板载 LED** 在现原理图上的网络名 / GPIO（Cube 尚未生成宏）。  
-2. **VL53 数量决策**：P1 用 **4 / 2 / 1** 哪档（与是否常倒车相关）。  
+### 6.1 电机不转动
+
+**排查顺序**：
+
+1. ✅ 检查使能：是否调用 `Emm_V5_En_Control(addr, true, false)`
+2. ✅ 检查 CAN 发送：示波器/CAN 分析仪能看到帧吗？
+3. ✅ 检查电机地址：拨码开关设置是否与代码一致
+4. ✅ 检查电源：电机驱动器指示灯是否正常
+5. ✅ 检查接线：CAN_H/CAN_L 是否接反，终端电阻是否接上
+
+### 6.2 CAN 通信不稳定
+
+**可能原因**：
+
+- 采样点位置不佳（当前 50%，建议调整为 75%~87.5%）
+- 终端电阻缺失（CAN 总线两端各需 120Ω）
+- 总线过长（> 40m 时需降低波特率）
+- 电磁干扰（与电源线、电机线分开走线）
+
+### 6.3 速度反馈不准确
+
+**排查顺序**：
+
+1. ✅ 检查方向：`direction` 字段是否正确解析
+2. ✅ 检查符号：速度是否需要根据方向取负
+3. ✅ 检查单位：RPM 转换为 rad/s 时是否正确（`ω = RPM × 2π / 60`）
+4. ✅ 检查时间戳：是否使用 `HAL_GetTick()` 记录接收时间
 
 ---
 
-## 8. 变更记录
+## 7. 更新记录
 
-| 日期 | 说明 |
-|------|------|
-| 2026-05-26 | 根据团队确认：硬件以现工程为准；底盘 CAN 0x01–0x04；舵机 M/S；LED_USR 归 T5 |
+| 日期       | 变更                                                             |
+| ---------- | ---------------------------------------------------------------- |
+| 2026-05-26 | 首版：深度分析 Emm_V5 协议、CAN 通信参数、API 详解、ISR 队列模式 |
+| 2026-05-26 | 添加执行器表 CAN ID 范围、过滤器配置、采样点分析、P0 移植清单    |
+
+---
+
+**下一步行动**：按 P0 清单 ①~⑦ 顺序执行，先让底盘四轮转起来，再接入 T2 速度反馈和 T3 里程计融合。

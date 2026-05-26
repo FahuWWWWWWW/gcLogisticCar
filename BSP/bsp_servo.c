@@ -1,57 +1,73 @@
-#include "main.h"
+/**
+ * @file    bsp_servo.c
+ * @brief   舵机控制驱动（PWM 方式）
+ * @note    支持 0-180 度角度控制，PWM 频率 50Hz
+ * @warning [已优化未验证] 已修正定时器和角度范围，尚未硬件测试
+ */
+
 #include "bsp_servo.h"
+#include "main.h"
 #include "tim.h"
-#include "gpio.h"
-#include "rtthread.h"
-#include <math.h>
+
+/* 舵机 PWM 参数定义 */
+#define SERVO_PWM_MIN 500  // 0.5ms 对应 0 度
+#define SERVO_PWM_MAX 2500 // 2.5ms 对应 180 度
+#define SERVO_PWM_RANGE (SERVO_PWM_MAX - SERVO_PWM_MIN)
 
 /**
- * ServoCtrl - 控制舵机角度
- * @param  Channel: 舵机通道 (1-4)
- * @param  Servo_Angle: 舵机角度 (0-360度)
+ * @brief  控制舵机角度
+ * @param  channel: 舵机通道 (1-3)
+ *                  1 = TIM12_CH1 (PB14) - 手爪舵机
+ *                  2 = TIM13_CH1 (PA6)  - 旋转底座舵机
+ *                  3 = TIM14_CH1 (PA7)  - 偏摆臂舵机
+ * @param  angle: 舵机角度 (0-180 度)
  * @retval None
+ * @note   PWM 周期 20ms (50Hz)，脉宽 0.5ms~2.5ms 对应 0~180 度
  */
-void ServoCtrl(uint8_t Channel, uint8_t Servo_Angle)
+void Servo_SetAngle(uint8_t channel, uint8_t angle)
 {
-    short angle_pwm;
-    angle_pwm = 200 + (float)Servo_Angle / 360 * 2000; // 舵机角度PWM转换公式
-    switch (Channel) {
-        case 1:                                                      // 电机1正转
-            __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_1, angle_pwm); // 相当于一个周期内（20ms）有0.5ms高脉冲
-            break;
-        case 2:
-            __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_2, angle_pwm); // 相当于一个周期内（20ms）有0.5ms高脉冲
-            break;
-        case 3:
-            __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_3, angle_pwm); // 相当于一个周期内（20ms）有0.5ms高脉冲
-            break;
-        case 4:
-            __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_4, angle_pwm); // 相当于一个周期内（20ms）有0.5ms高脉冲
-            break;
-    }
+  // 限制角度范围
+  if (angle > 180)
+  {
+    angle = 180;
+  }
+
+  // 计算 PWM 占空比：0.5ms~2.5ms 对应 0~180 度
+  uint16_t pwm_value = SERVO_PWM_MIN + (uint32_t)angle * SERVO_PWM_RANGE / 180;
+
+  // 根据通道设置 PWM
+  switch (channel)
+  {
+  case 1: // TIM12_CH1 (PB14) - 手爪舵机
+    __HAL_TIM_SET_COMPARE(&htim12, TIM_CHANNEL_1, pwm_value);
+    break;
+
+  case 2: // TIM13_CH1 (PA6) - 旋转底座舵机
+    __HAL_TIM_SET_COMPARE(&htim13, TIM_CHANNEL_1, pwm_value);
+    break;
+
+  case 3: // TIM14_CH1 (PA7) - 偏摆臂舵机
+    __HAL_TIM_SET_COMPARE(&htim14, TIM_CHANNEL_1, pwm_value);
+    break;
+
+  default:
+    break;
+  }
 }
 
 /**
- * ServoCtrl2 - 控制舵机角度（可设置速度）
- * @param  Channel: 舵机通道 (1-4)
- * @param  Servo_Angle: 舵机角度 (0-360度)
- * @param  speed: 转动速度
+ * @brief  初始化舵机（启动 PWM 输出）
  * @retval None
  */
-void ServoCtrl2(uint8_t Channel, float Servo_Angle, short speed) // 可设置速度型
+void Servo_Init(void)
 {
-    // float angle_pwm = 0;
+  // 启动 PWM 输出
+  HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_1); // 手爪舵机
+  HAL_TIM_PWM_Start(&htim13, TIM_CHANNEL_1); // 旋转底座舵机
+  HAL_TIM_PWM_Start(&htim14, TIM_CHANNEL_1); // 偏摆臂舵机
 
-    // angle_pwm = 200 + (Servo_Angle * 2000 / 360);
-    // for (short i = 0; i < angle_pwm; i += speed) {
-    //     if (Channel == 1)
-    //         __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_1, i); // 相当于一个周期内（20ms）有0.5ms高脉冲
-    //     else if (Channel == 2)
-    //         __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_2, i); // 相当于一个周期内（20ms）有0.5ms高脉冲
-    //     else if (Channel == 3)
-    //         __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_3, i); // 相当于一个周期内（20ms）有0.5ms高脉冲
-    //     else if (Channel == 4)
-    //         __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_4, i); // 相当于一个周期内（20ms）有0.5ms高脉冲
-    //     rt_thread_mdelay(15);
-    // }
+  // 初始化到中间位置（90 度）
+  Servo_SetAngle(1, 90);
+  Servo_SetAngle(2, 90);
+  Servo_SetAngle(3, 90);
 }
