@@ -7,6 +7,7 @@
 
 #include "bsp_imu.h"
 #include "bsp_ringbuffer.h"
+#include "bsp_delay.h"
 #include "usart.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -65,12 +66,12 @@ bool BSP_IMU_Init(void)
   // 发送命令：FF AA 03 08 00（设置输出频率 100Hz）
   uint8_t cmd_freq[] = {0xFF, 0xAA, 0x03, 0x08, 0x00};
   HAL_UART_Transmit(&huart2, cmd_freq, sizeof(cmd_freq), 100);
-  HAL_Delay(10);
+  BSP_DelayMs(10);
 
   // 保存设置：FF AA 00 00 00
   uint8_t cmd_save[] = {0xFF, 0xAA, 0x00, 0x00, 0x00};
   HAL_UART_Transmit(&huart2, cmd_save, sizeof(cmd_save), 100);
-  HAL_Delay(10);
+  BSP_DelayMs(10);
 
   return true;
 }
