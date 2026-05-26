@@ -1,6 +1,6 @@
 # 项目进度报告（Plan 对比实施）
 
-> **分析日期**：2026-05-26（T5 USB/LED 联调闭环后修订）  
+> **分析日期**：2026-05-26（HWT101CT 已接 USART2；BSP 厂商资料已索引）  
 > **对比基准**：`Plan/` 国特攻关方案（docs/00–05 + 阶段时间线 W1–W10+）  
 > **实施基准**：`Task/`、`Hostcode/`、`workflow/`、CubeMX/HAL 工程  
 
@@ -46,7 +46,7 @@ Plan 来源：[`Plan/README.md`](../Plan/README.md) §5。
 
 | Plan 模块 | 文档路径 | 计划核心能力 | 对应 Task / Hostcode | 完成度 | 说明 |
 |-----------|----------|--------------|----------------------|--------|------|
-| **00 里程计** | `docs/00-chassis-odometry/` | FK + 互补滤波 + 打滑检测 | T1/T2/T3 | **5%** | 任务空转；队列已建未用 |
+| **00 里程计** | `docs/00-chassis-odometry/` | FK + 互补滤波 + 打滑检测 | T1/T2/T3 | **10%** | **IMU 已接线**；驱动未写 |
 | **01 路径规划** | `docs/01-chassis-path-planning/` | A* + Pure Pursuit + VL53 + IBVS | T7 + Pi | **0%** | T7 占位；无 Pi 规划代码 |
 | **02 动态抓取** | `docs/02-vision-dynamic-grasping/` | Kalman + 抓取窗 | Pi 视觉 + T6 | **0%** | 仓库无视觉 Hostcode |
 | **03 精准放置码垛** | `docs/03-precision-placement-stacking/` | IBVS + 力位混合 + 码垛验证 | T6 + Pi | **0%** | T6 占位；dispatch 仅 ACK |
@@ -112,7 +112,7 @@ Plan 来源：[`Plan/README.md`](../Plan/README.md) §5。
 
 | Task | Plan 职责 | 当前代码 | 状态 |
 |------|-----------|----------|------|
-| T1_IMU_Rx | HWT101 100Hz | `osDelay(10)` 空循环 | 🔴 待实现驱动 |
+| T1_IMU_Rx | HWT101 100Hz | `bsp_imu` DMA+IDLE → `Queue_IMURawData` + RTT 200ms | ✅ **`imu-smoke` PASS**（2026-05-27，109 行 RTT） |
 | T2_Encoder_Rx | CAN 轮速 Emm_V5 | 空循环 | 🔴 待实现 |
 | T3_Odometry | 融合 + 积分 | 空循环 | 🔴 **P0 阻塞项** |
 | T4_Chassis_Ctrl | 麦轮 IK/PID | 空循环 | 🔴 依赖 T3 |
@@ -141,8 +141,9 @@ CubeMX 已为 **VL53 XSHUT×4** 等留有引脚（`gpio.c`），但 **无** `Tas
 | LED_USR | USB 指示 | GPIO | ✅ T5 `comm_led` |
 | 其它板载 LED | — | **无** | 不移植 `bsp_led` |
 | VL53L0X ×4 | 防撞 | I2C1 | **P1 先 1 颗**验证 → 再扩 4 |
+| **HWT101CT** | 航向 IMU | **USART2** PD5/PD6，115200 | **已接线** → `imu-smoke` 验收 P0-1 |
 
-**BSP 仓库状态**：`BSP/*.c` 已入库，**未进 CMake**；P0 只编 `can/` + `emm_v5/`（从旧 `bsp_stepper` 拆分）。
+**BSP 仓库状态**：`bsp_imu`、`bsp_ringbuffer`(lwrb)、`bsp_can`、`X_V2`、`bsp_delay`、`bsp_fifo` **已进 CMake**；T3 尚未消费 IMU 队列。
 
 ---
 
@@ -167,24 +168,34 @@ Plan 假设链：  里程计可信 → 巡航可跑 → Pi 发 MOV_CRUISE_TO →
 
 与 [`ENGINEERING_MANAGEMENT.md`](ENGINEERING_MANAGEMENT.md) 中 Sprint 一致；此处为技术拆解。
 
-### 当前一周（建议顺序）— 「先让车转」
+### 当前一周（双轨并行）
+
+**轨 A — IMU（你已接线，建议先做）**
 
 | 顺序 | 工作项 | 产出 / 验收 |
 |------|--------|-------------|
-| **①** | `Core/Src/can.c`：Filter + `HAL_CAN_Start` + RX0 中断 | CAN 分析仪或 RTT 可见收帧 |
-| **②** | 拆分并编入 CMake：`BSP/can/`、`BSP/emm_v5/`（删 RX 回显；RTOS 队列） | 工程编译通过 |
-| **③** | T4 最小：`Emm_V5_En_Control` + 四轮低速 `Vel_Control`（0x01–0x04） | **实机四轮能转 5s 后停** |
-| **④** | T2：异步解析 0x35 速度 → `Queue_EncoderData` | 手推车轮 RTT 有速度 |
-| ⑤ | T1 HWT101 + T3 最小 FK（可与 ③ 并行） | 见下表 P0-1、P0-3 |
+| **A1** | 确认接线：模块 **TX→PD6(RX)**、**RX→PD5(TX)**、共地、115200 | 串口助手可见连续 HEX |
+| **A2** | `Task/T1_IMU_Rx`：`huart2` + DMA 环形收 + IDLE 帧切分 | ✅ 已实现（`bsp_imu.c`） |
+| **A3** | 解析 **0x55 0x52/0x53** 帧 → `yaw_deg`、`gyro_z_dps` | ✅ RTT `[T1] yaw=`；实机 `imu-smoke` |
+| **A4** | 写入 `Queue_IMURawData`（12 字节/条，见 `freertos.c`） | ✅ T1 入队；T3 待接 |
 
-完成 **①–③** 即可认为 BSP P0 闭环；不要先做臂（0x05/0x06/Servo_F）或 VL53。
+**轨 B — 底盘 CAN（电机总线就绪后）**
+
+| 顺序 | 工作项 | 产出 / 验收 |
+|------|--------|-------------|
+| **B1** | `can.c`：Filter + `HAL_CAN_Start` + RX0 中断 | 可见 CAN 收帧 |
+| **B2** | `BSP/can/` + `emm_v5/` 进 CMake（对照 [`BSP/README.md`](../BSP/README.md) §8 `X_V2` 速度帧） | 编译通过 |
+| **B3** | T4 试转：0x01–0x04 `En` + 低速 `Vel_Control` | 四轮转 5s 后停 |
+| **B4** | T2：异步 0x35 → `Queue_EncoderData` | 手推有速度 |
+
+完成 **A3** 或 **B3** 任一即可开 Sprint 1 周末验收；理想情况 **A4 + B4** 后接 T3 融合。
 
 ### P0 — 打通「数据 → 位姿 → 协议」（2–3 周，Phase 0 闭环）
 
 | 序号 | 工作项 | Plan 依据 | 产出 / 验收 |
 |------|--------|-----------|-------------|
 | P0-0 | BSP `can/` + `emm_v5/` 移植 + CMake | [`BSP/README.md`](../BSP/README.md) §5 | 编译通过 + ③ 验收 |
-| P0-1 | HWT101 驱动 + `T1` 入队 `Queue_IMURawData` | 00 + Snapshot §7 | RTT 见 yaw @100Hz |
+| P0-1 | HWT101CT @ **USART2** + `T1` → `Queue_IMURawData` | 00 §4.4 | `.\workflow\scripts\validate.ps1 -Profile imu-smoke` PASS |
 | P0-2 | Emm_V5 CAN 速度反馈 + `T2` → `Queue_EncoderData` | 00、Snapshot | 四轮速度有效 |
 | P0-3 | 移植简易 FK/互补滤波到 `T3` | `05-simple-fk-implementation.md` | 1×1m 闭合 ≤5cm（手测记录进 QA） |
 | P0-4 | `pi_protocol_dispatch`：`MOV_*`/`SYS_RESET_POSE` 投递 `Queue_OdomCmd` 等 | `04-rtos-comm-protocol` | Pi 发 0x20 后 T4/T7 有日志动作 |
@@ -223,11 +234,10 @@ Plan 假设链：  里程计可信 → 巡航可跑 → Pi 发 MOV_CRUISE_TO →
 
 ## 6. 建议阅读与实施顺序（对齐 Plan README）
 
-1. **本周**：[`BSP/README.md`](../BSP/README.md) §5 → 完成 §5「当前一周」①–③  
-2. **本周并行**：`00-chassis-odometry/05-simple-fk-implementation.md` → 落 `T3`（在 ③ 之后或人手允许时）  
-3. **下周**：`04-rtos-comm-protocol` §4.3 + 队列接线 → 与 `T5` 联调 `EVT_POSE`  
-3. **并行**：硬件按 `05-mechanical-deployment` 完成 Phase0 机械里程碑  
-4. **再后**：`01-chassis-path-planning` 巡航段；Pi 视觉见 `02`/`03`
+1. **本周优先**：§5 **轨 A** A1–A4（HWT101 已接线）  
+2. **本周并行**：§5 **轨 B** B1–B3（CAN 让车转）；厂商例程见 `BSP/README.md` §8  
+3. **轨 A+B 后**：`05-simple-fk-implementation.md` → `T3` 读 IMU 队列 + 轮速队列  
+4. **下周**：`04-rtos-comm-protocol` §4.3 → `EVT_POSE`；臂/VL53 仍 P1
 
 ---
 
@@ -237,7 +247,7 @@ Plan 假设链：  里程计可信 → 巡航可跑 → Pi 发 MOV_CRUISE_TO →
 文档 Plan ████████████████████  ~95%
 工程骨架 ████████░░░░░░░░░░░░  ~40%
 通讯协议 █████████░░░░░░░░░░░  ~45%  （传输/会话 ~70%，命令执行 ~10%）
-底盘里程 █░░░░░░░░░░░░░░░░░░░  ~5%
+底盘里程 ██░░░░░░░░░░░░░░░░░░  ~10%  （IMU 已接线）
 路径规划 ░░░░░░░░░░░░░░░░░░░░  ~0%
 视觉抓放 ░░░░░░░░░░░░░░░░░░░░  ~0%
 赛规全流程 ░░░░░░░░░░░░░░░░░░░  ~0%
@@ -252,5 +262,6 @@ Plan 假设链：  里程计可信 → 巡航可跑 → Pi 发 MOV_CRUISE_TO →
 | 2026-05-26 | 首版：对比 Plan vs gcLogisticCar 实施态，定义 P0–P2 |
 | 2026-05-26 | T5：USB-CDC 会话/DTR/LED 联调闭环；`pi-host-usb` 6/6 稳定；QA 归纳 `USB-CDC-LED-SESSION-LESSONS.md`；模块 04 完成度 35%→45% |
 | 2026-05-26 | 执行器表：0x05 云台、0x06 升降、伸缩实车 Servo_F；VL53 先 1 后 4；无板载三 LED；§3.5 + §5 当前一周 |
+| 2026-05-26 | HWT101CT 接 USART2；§5 拆轨 A(IMU)/B(CAN)；`BSP/README.md` §8 厂商资料 |
 
 *下次更新时请修改 §2 阶段判定、§3 完成度百分比，并在 §8 追加一行。*

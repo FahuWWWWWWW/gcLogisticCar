@@ -114,6 +114,28 @@ function Get-WfProfileList {
 # 子进程执行（避免 PowerShell 管道污染 $LASTEXITCODE）
 # =============================================================================
 
+function Get-WfNativeExitCode {
+    $code = $LASTEXITCODE
+    if ($null -eq $code) { return 0 }
+    if ($code -is [array]) { return [int]$code[-1] }
+    return [int]$code
+}
+
+function Invoke-WfNativeScript {
+    param(
+        [string]$ScriptPath,
+        [object]$ArgumentList = @{}
+    )
+    if ($ArgumentList -is [hashtable]) {
+        & $ScriptPath @ArgumentList 2>&1 | ForEach-Object { Write-Host $_ }
+    } elseif ($ArgumentList -is [array] -and $ArgumentList.Count -gt 0) {
+        & $ScriptPath @ArgumentList 2>&1 | ForEach-Object { Write-Host $_ }
+    } else {
+        & $ScriptPath 2>&1 | ForEach-Object { Write-Host $_ }
+    }
+    return (Get-WfNativeExitCode)
+}
+
 function Invoke-WfCommand {
     param(
         [string]$Label,
@@ -122,10 +144,7 @@ function Invoke-WfCommand {
     )
     if (-not $Quiet -and $Label) { Write-WfInfo $Label }
     & $Block
-    $code = $LASTEXITCODE
-    if ($null -eq $code) { $code = 0 }
-    if ($code -is [array]) { $code = [int]$code[-1] }
-    return [int]$code
+    return (Get-WfNativeExitCode)
 }
 
 function Invoke-WfHostTest {

@@ -1,0 +1,59 @@
+{
+  "_comment": "CAN1 500kbps：T2 周期读 0x01 S_VBUS；有电机时应 rx>0",
+  "id": "can-smoke",
+  "title": "CAN 总线冒烟",
+  "description": "MCU 发帧 tx>=1；接电机时 rx>=1。USB-CAN 分析仪应能看到 ExtID 0x00000100",
+  "version": 1,
+
+  "target": {
+    "elf": "build/{preset}/gcLogisticCar.elf",
+    "device": "STM32F407VE",
+    "jlink_speed": 4000
+  },
+
+  "pipeline": {
+    "build": { "enabled": true },
+    "flash": { "enabled": true },
+    "settle": {
+      "enabled": true,
+      "seconds": 5,
+      "label": "等待 CAN 探测任务启动"
+    }
+  },
+
+  "host_test": {
+    "enabled": false
+  },
+
+  "observability": {
+    "rtt": {
+      "enabled": true,
+      "requires_probe": "JLink",
+      "tool": "D:/JLink/JLinkRTTLogger.exe",
+      "channel": 0,
+      "capture_seconds": 12,
+      "overlap_with_host_test": false,
+      "patterns": {
+        "required": [
+          "[T2] CAN probe started",
+          "[T9] Watchdog task started",
+          "tx=1"
+        ],
+        "required_any": [
+          "rx=1"
+        ],
+        "forbidden": [
+          "HardFault",
+          "assert failed"
+        ],
+        "min_lines": 12
+      }
+    }
+  },
+
+  "debug_launch": {
+    "JLink": "gcLogisticCar: Debug (J-Link)",
+    "STLink": "gcLogisticCar: Debug (ST-Link)",
+    "DAPLink": "gcLogisticCar: Debug (DAPLink)"
+  }
+}

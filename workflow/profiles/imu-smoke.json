@@ -1,0 +1,58 @@
+{
+  "_comment": "HWT101CT @ USART2 115200：确认串口链路有数据",
+  "id": "imu-smoke",
+  "title": "HWT101 IMU 链路冒烟",
+  "description": "RTT 检查 IMU 初始化成功、valid=1、rxB>0（不验证角度变化）",
+  "version": 3,
+
+  "target": {
+    "elf": "build/{preset}/gcLogisticCar.elf",
+    "device": "STM32F407VE",
+    "jlink_speed": 4000
+  },
+
+  "pipeline": {
+    "build": { "enabled": true },
+    "flash": { "enabled": true },
+    "settle": {
+      "enabled": true,
+      "seconds": 4,
+      "label": "等待 IMU 初始化与串口输出"
+    }
+  },
+
+  "host_test": {
+    "enabled": false
+  },
+
+  "observability": {
+    "rtt": {
+      "enabled": true,
+      "requires_probe": "JLink",
+      "tool": "D:/JLink/JLinkRTTLogger.exe",
+      "channel": 0,
+      "capture_seconds": 10,
+      "overlap_with_host_test": false,
+      "patterns": {
+        "required": [
+          "[T1] IMU ok USART2 115200",
+          "[T9] Watchdog task started",
+          "valid=1",
+          "rxB=1"
+        ],
+        "forbidden": [
+          "[T1] IMU init FAILED",
+          "HardFault",
+          "assert failed"
+        ],
+        "min_lines": 12
+      }
+    }
+  },
+
+  "debug_launch": {
+    "JLink": "gcLogisticCar: Debug (J-Link)",
+    "STLink": "gcLogisticCar: Debug (ST-Link)",
+    "DAPLink": "gcLogisticCar: Debug (DAPLink)"
+  }
+}

@@ -35,7 +35,7 @@ set(GC_TASK_MODULES
 )
 
 set(GC_TASK_SOURCES "")
-set(GC_TASK_INCLUDE_DIRS Task)
+set(GC_TASK_INCLUDE_DIRS Task Task/include)
 
 foreach(MOD ${GC_TASK_MODULES})
     list(APPEND GC_TASK_SOURCES Task/${MOD}/${MOD}.c)
@@ -54,20 +54,18 @@ list(APPEND GC_TASK_INCLUDE_DIRS Task/T5_Comm/pi_protocol)
 # ---------- BSP 模块（P0：CAN + X_V2 步进电机驱动 + IMU + RingBuffer）----------
 set(GC_BSP_SOURCES
     BSP/bsp_can.c
-    BSP/X_V2/X_V2.c            # 完整的 X_V2 协议实现（推荐）
-    BSP/bsp_ringbuffer.c       # 环形缓冲区封装（基于 lwrb）
-    BSP/bsp_imu.c              # HWT101CT 陀螺仪驱动
-    BSP/bsp_delay.c            # 调度器感知延时辅助
-    BSP/bsp_i2c.c              # I2C / INA219 驱动
-    BSP/bsp_fifo.c             # 旧版 FIFO（兼容保留）
-    BSP/bsp_led.c              # LED 指示灯
-    BSP/bsp_servo.c            # 舵机控制
+    BSP/X_V2/X_V2.c
+    BSP/bsp_ringbuffer.c
+    BSP/bsp_imu.c
+    BSP/bsp_delay.c
+    BSP/bsp_fifo.c
 )
 
 set(GC_BSP_INCLUDE_DIRS
     BSP
     BSP/X_V2
     Tool/RingBuffer/lwrb/src/include
+    Tool/RingBuffer/lwrb/src/include/lwrb
 )
 
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE

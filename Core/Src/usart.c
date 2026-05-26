@@ -301,6 +301,14 @@ void HAL_UART_MspDeInit(UART_HandleTypeDef* uartHandle)
 }
 
 /* USER CODE BEGIN 1 */
+#include "bsp_imu.h"
 
+void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
+{
+  if (huart->Instance == USART2)
+  {
+    BSP_IMU_RxIdleCallback(Size);
+  }
+}
 /* USER CODE END 1 */
 

@@ -13,6 +13,13 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $buildDir = Join-Path $repoRoot 'build'
 $presetDir = Join-Path $buildDir $Preset
 
+function Get-BuildExitCode {
+    $code = $LASTEXITCODE
+    if ($null -eq $code) { return 0 }
+    if ($code -is [array]) { return [int]$code[-1] }
+    return [int]$code
+}
+
 Push-Location $repoRoot
 try {
     if ($Clean -and (Test-Path $presetDir)) {
@@ -20,12 +27,22 @@ try {
     }
 
     & cmake --preset $Preset
-    if ($LASTEXITCODE -ne 0) {
-        exit $LASTEXITCODE
+    if ((Get-BuildExitCode) -ne 0) {
+        exit 1
     }
 
     & cmake --build $presetDir
-    exit $LASTEXITCODE
+    if ((Get-BuildExitCode) -ne 0) {
+        exit 1
+    }
+
+    $elf = Join-Path $presetDir 'gcLogisticCar.elf'
+    if (-not (Test-Path -LiteralPath $elf)) {
+        Write-Error "ELF not found after build: $elf"
+        exit 1
+    }
+
+    exit 0
 }
 finally {
     Pop-Location

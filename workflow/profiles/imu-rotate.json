@@ -1,0 +1,37 @@
+{
+  "_comment": "交互式 90° 旋转验证：由 workflow/scripts/imu-rotate-verify.ps1 实时监控 RTT",
+  "id": "imu-rotate",
+  "title": "IMU 角度回传 · 90° 旋转",
+  "description": "终端提示旋转时机，检测 yaw 变化量是否达到约 90°",
+  "version": 1,
+
+  "target": {
+    "elf": "build/{preset}/gcLogisticCar.elf",
+    "device": "STM32F407VE",
+    "jlink_speed": 4000
+  },
+
+  "pipeline": {
+    "build": { "enabled": false },
+    "flash": { "enabled": false },
+    "settle": { "enabled": false }
+  },
+
+  "host_test": {
+    "enabled": true,
+    "runner": "powershell",
+    "script": "workflow/scripts/imu-rotate-verify.ps1",
+    "extra_args": [],
+    "success_exit_codes": [0]
+  },
+
+  "observability": {
+    "rtt": { "enabled": false }
+  },
+
+  "debug_launch": {
+    "JLink": "gcLogisticCar: Debug (J-Link)",
+    "STLink": "gcLogisticCar: Debug (ST-Link)",
+    "DAPLink": "gcLogisticCar: Debug (DAPLink)"
+  }
+}

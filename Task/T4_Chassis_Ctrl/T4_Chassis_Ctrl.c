@@ -57,23 +57,7 @@ void Chassis_EStop(void)
 void T4_Chassis_Ctrl_Task(void *argument)
 {
   (void)argument;
-  RTT_LogPrintf(RTT_TERM_TASK, "[T4] Chassis Ctrl task started (X_V2 protocol)\n");
-
-  // 初始化：使能所有电机
-  X_V2_En_Control(MOTOR_FL, true, false);
-  X_V2_En_Control(MOTOR_FR, true, false);
-  X_V2_En_Control(MOTOR_RL, true, false);
-  X_V2_En_Control(MOTOR_RR, true, false);
-  osDelay(100);
-
-  // 测试：前进 2 秒
-  RTT_LogPrintf(RTT_TERM_TASK, "[T4] Test: Moving forward at 50 RPM\n");
-  Chassis_SetVelocity(50.0f, 0.0f, 0.0f);
-  osDelay(2000);
-
-  // 停止
-  RTT_LogPrintf(RTT_TERM_TASK, "[T4] Test: Stop\n");
-  Chassis_EStop();
+  RTT_LogPrintf(RTT_TERM_TASK, "[T4] Chassis idle (enable Chassis_SetVelocity test manually)\n");
 
   for (;;)
   {

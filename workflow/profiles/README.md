@@ -39,6 +39,10 @@
 | `pi-usb-protocol` | PC 端 `pi_protocol_test.py` |
 | `pi-host-usb` | 树莓派 `Hostcode/Comm/rpi_usb_verify.py` |
 | `boot-smoke` | 仅启动日志，无主机脚本 |
+| `imu-smoke` | IMU **链路**：`IMU ok`、`valid=1`、`rxB>0` |
+| `imu-rotate` | 调用 `imu-rotate-verify.ps1`（**角度**变化，约 90°） |
+| `can-smoke` | CAN **500k**：`tx>=1`，有电机时 `rx>=1` |
+| `can-smoke-tx` | 仅 **CAN 发送**（无应答节点时用） |
 
 新增 Profile 前：在 `Hostcode/<模块>/VERIFICATION.md` 写好验证手段，见 `Hostcode/HOST_VERIFICATION_GUIDE.md`。
 
