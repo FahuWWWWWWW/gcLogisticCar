@@ -2,9 +2,9 @@
  * @file    comm_led.h
  * @brief   LED_USR：PC↔STM32 USB 主机会话指示
  *
- * - 主机会话有效（DTR 打开串口 / 有通讯）→ 常亮
- * - PC 关串口或长时间无 USB 活动 → 熄灭（约 1.5s 超时）
- * - 每收到一帧合法协议 → 短时闪烁
+ * - 打开串口（DTR=1 / Line Coding / 收帧）→ 亮；DTR=1 时无数据也保持亮
+ * - 关串口（DTR=0）或拔 USB → 灭；上电 2.5s 内枚举 Line Coding 不亮
+ * - 详见 Task/T5_Comm/QA/USB-CDC-LED-SESSION-LESSONS.md
  */
 
 #ifndef COMM_LED_H

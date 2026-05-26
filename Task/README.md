@@ -11,7 +11,7 @@ Task/T{N}_{Name}/
 ├── T{N}_{Name}.h      # 对外 API：T{N}_{Name}_Task()
 ├── T{N}_{Name}.c      # 任务实现
 ├── README.md          # 职责说明
-└── QA/                # 联调问题与已验证修复（见 QA_WORKFLOW）
+└── QA/                # 联调问题库（T5 见 T5_Comm/QA/USB-CDC-LED-SESSION-LESSONS.md）
 ```
 
 | 约定项 | 规则 |

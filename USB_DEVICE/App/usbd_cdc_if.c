@@ -23,6 +23,7 @@
 
 /* USER CODE BEGIN INCLUDE */
 #include "usb_cdc_interface.h"
+#include "usbd_def.h"
 #include "FreeRTOS.h"
 #include "rtt_channel.h"
 /* USER CODE END INCLUDE */
@@ -231,23 +232,35 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
   /* 6      | bDataBits  |   1   | Number Data bits (5, 6, 7, 8 or 16).          */
   /*******************************************************************************/
     case CDC_SET_LINE_CODING:
-        /* 主机打开串口配置波特率时即建立会话（常早于首包数据） */
-        USB_CDC_SetConnected(1);
+        /* 用户打开串口时会再发；上电 2.5s 内的枚举包在 OnSetLineCoding 内忽略 */
+        USB_CDC_OnSetLineCoding();
     break;
 
     case CDC_GET_LINE_CODING:
 
     break;
 
-    case CDC_SET_CONTROL_LINE_STATE:
-        /* 宿主机设置了 DTR（数据终端就绪）信号 = 表示连接完成 */
-        if (pbuf != NULL && length >= 2) {
-            uint16_t wControlSignal = pbuf[0] | (pbuf[1] << 8);
-            uint8_t dtr = (wControlSignal & 0x0001) ? 1 : 0;
-            USB_CDC_SetConnected(dtr);
-            RTT_LogPrintf(RTT_TERM_LOG, "[CDC] DTR=%d (Connection state)\r\n", dtr);
+    case CDC_SET_CONTROL_LINE_STATE: {
+        /*
+         * CDC 1.1：SET_CONTROL_LINE_STATE 的 wLength 通常为 0，
+         * DTR/RTS 在 Setup 包 wValue（库把 (USBD_SetupReqTypedef *) 传入 pbuf）。
+         * 误读 pbuf[0/1] 会导致 DTR 永远无效、关端口不灭灯。
+         */
+        uint16_t wValue = 0U;
+        if (length == 0U && pbuf != NULL) {
+            wValue = ((USBD_SetupReqTypedef *)pbuf)->wValue;
+        } else if (pbuf != NULL && length >= 2U) {
+            wValue = (uint16_t)pbuf[0] | ((uint16_t)pbuf[1] << 8);
         }
-    break;
+        uint8_t dtr = (wValue & 0x0001U) ? 1U : 0U;
+        if (dtr) {
+            USB_CDC_SetConnected(1U);
+        } else {
+            USB_CDC_OnHostPortCloseRequest();
+        }
+        RTT_LogPrintf(RTT_TERM_LOG, "[CDC] DTR=%u wValue=0x%04X\r\n", (unsigned)dtr, (unsigned)wValue);
+        break;
+    }
 
     case CDC_SEND_BREAK:
 

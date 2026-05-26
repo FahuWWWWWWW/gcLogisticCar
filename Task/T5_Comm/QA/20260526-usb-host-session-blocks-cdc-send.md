@@ -4,7 +4,7 @@
 |------|------|
 | 任务 | `T5_Comm`（含 `usb_cdc_interface.c`、`usbd_cdc_if.c`、`comm_led.c`） |
 | 日期 | 2026-05-26 |
-| 状态 | 已修复 |
+| 状态 | 已修复（归纳见 [USB-CDC-LED-SESSION-LESSONS.md](./USB-CDC-LED-SESSION-LESSONS.md) §5） |
 | 验证 | `validate.ps1 -Profile pi-host-usb` **PASS**（6/6 + RTT） |
 | 失败报告 | `Logkeeper/verify-pi-host-usb-20260526-054512.txt`（及同日前几次） |
 | 通过报告 | `Logkeeper/verify-pi-host-usb-20260526-055018.txt` |

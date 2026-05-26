@@ -132,3 +132,9 @@
 3. [`docs/02-vision-dynamic-grasping/`](docs/02-vision-dynamic-grasping/README.md) + [`03-precision-placement-stacking`](docs/03-precision-placement-stacking/README.md) — 抓放双闭环
 4. [`docs/04-rtos-comm-protocol/`](docs/04-rtos-comm-protocol/README.md) — Pi↔STM32 系统级粘合剂
 5. [`docs/00-chassis-odometry/`](docs/00-chassis-odometry/) — 已完成的底盘连续位姿子方案（运动学/融合/RTOS）
+
+---
+
+## 7. 实施进度跟踪（代码仓库）
+
+方案文档在 `Plan/`；**固件实施进度、差距分析与 Sprint** 见 **[`Goal/`](../Goal/README.md)**（优先于 `docs/PROJECT-STATUS-SNAPSHOT.md`）。

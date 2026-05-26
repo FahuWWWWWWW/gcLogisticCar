@@ -75,7 +75,8 @@ USB_TX: CDC_Transmit_FS
 | 主动上报事件 | `RPI_Proto_SendEvent` | `pi_protocol.h` 中 `RPI_EVT_*` |
 | 帧格式 / CRC / LEN | `pi_protocol.c` `ProcessByte` | 须与主机 `rpi_proto.py` 一致 |
 | 命令字定义 | `pi_protocol.h` | 新增 CMD 时同步主机 |
-| USB 连接标志 | `usbd_cdc_if.c` `USB_CDC_SetConnected` | 影响 `USB_CDC_Send` 是否发出 |
+| LED / 主机会话 | `usb_cdc_interface.c`、`comm_led.c` | 与 Send 解耦；见 `Task/T5_Comm/QA/USB-CDC-LED-SESSION-LESSONS.md` |
+| DTR 解析 | `usbd_cdc_if.c` `CDC_SET_CONTROL_LINE_STATE` | 须读 Setup **wValue** bit0 |
 | 真驱动小车 | **`dispatch.c` 各 case 内** | 调 T3/T4/T6 或发队列（待实现） |
 
 ### 两种发送 API
@@ -90,11 +91,12 @@ RPI_Proto_SendFrame(&pong);
 
 ---
 
-## 6. 连接与发送条件
+## 6. 连接、LED 与发送
 
-- `USB_CDC_IsConnected()`：由 USB **DTR** 或 `CDC_Init_FS` 置位 `g_cdc_connected`。
-- `USB_CDC_Send()`：若 `!USB_CDC_IsConnected()` 则 **return 0**，应答发不出去。
-- 串口助手联调时请 **勾选 DTR**。
+- **DTR**：`SET_CONTROL_LINE_STATE` 的 DTR 在 Setup **wValue** bit0（`wLength==0` 时不能读 `pbuf[0]`）。详见 `Task/T5_Comm/QA/USB-CDC-LED-SESSION-LESSONS.md`。
+- **LED_USR**：DTR=1 / 开串口亮，DTR=0 / 拔 USB 灭；与协议应答路径解耦。
+- **`USB_CDC_Send()`**：当前 **不** 因会话/LED 标志 return 0（避免 0/6 超时）；历史问题见 `Task/T5_Comm/QA/20260526-usb-host-session-blocks-cdc-send.md`。
+- 串口助手联调请 **勾选 DTR**（XCOM 等）。
 
 ---
 
@@ -112,8 +114,9 @@ RPI_Proto_SendFrame(&pong);
 
 ---
 
-## 8. 延伸阅读（本目录）
+## 8. 延伸阅读
 
+- T5 USB/LED 经验总览：[Task/T5_Comm/QA/USB-CDC-LED-SESSION-LESSONS.md](../../Task/T5_Comm/QA/USB-CDC-LED-SESSION-LESSONS.md)
 - 帧格式与串口助手 HEX：[PROTOCOL_REFERENCE.md](./PROTOCOL_REFERENCE.md)
 - CRC 原理与 Python：[CRC_GUIDE.md](./CRC_GUIDE.md)
 - 手动验证步骤：[MANUAL_TEST.md](./MANUAL_TEST.md)

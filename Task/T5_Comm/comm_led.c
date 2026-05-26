@@ -53,7 +53,7 @@ void CommLed_OnUsbLink(uint8_t connected)
 
 void CommLed_OnPingOk(void)
 {
-    /* PING 仅协议层；LED 由 USB 主机会话决定，此处保留空实现兼容调用 */
+    USB_CDC_NoteHostActivity();
 }
 
 void CommLed_OnFrameReceived(void)
