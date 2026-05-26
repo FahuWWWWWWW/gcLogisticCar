@@ -10,7 +10,7 @@
 void T9_Watchdog_Task(void *argument)
 {
     (void)argument;
-    RTT_LogPrintf(RTT_TERM_TASK, "[T9] Watchdog task started\n");
+    RTT_LOG_T9("[T9] Watchdog task started\n");
     for (;;) {
         osDelay(100);
     }

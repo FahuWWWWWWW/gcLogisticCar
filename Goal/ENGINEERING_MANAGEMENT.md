@@ -47,7 +47,7 @@
 | ID | 任务 | 负责人建议 | 完成定义 |
 |----|------|------------|----------|
 | S1-0 | `can.c` Start/Filter + BSP `can/`/`emm_v5/` + T4 低速试转 | 底盘 | 0x01–0x04 使能后四轮转 5s（见 PROGRESS §5 ①–③） |
-| S1-1 | HWT101 驱动 + T1 入 `Queue_IMURawData` | 底盘 | RTT 连续 yaw |
+| S1-1 | HWT101CT @ **USART2** 已接线 → T1 DMA+0x55/0x53+入队 | 底盘 | RTT 连续 yaw ~100Hz |
 | S1-2 | CAN 轮速 + T2 入 `Queue_EncoderData` | 底盘 | 四轮速度非零（手推车轮） |
 | S1-3 | T3 移植 `05-simple-fk` 最小 FK | 底盘 | 静态积分无 NaN |
 | S1-4 | MR 规范：每个 PR 附 validate 命令 | 队长 | 团队已读 `TEAM_DEVELOPMENT_GUIDE` §0 |

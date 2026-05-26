@@ -14,4 +14,4 @@
 - 团队 Git/MR 流程：[`TEAM_DEVELOPMENT_GUIDE.md`](../TEAM_DEVELOPMENT_GUIDE.md)
 - 自动化验证：[`workflow/README.md`](../workflow/README.md)
 
-**最后分析基准**：2026-05-26 · 执行器/BSP 表已同步 · 下一步见 [PROJECT_PROGRESS.md §5](PROJECT_PROGRESS.md#5-下一步做什么技术路线按优先级)「当前一周」
+**最后分析基准**：2026-05-26 · HWT101 已接 USART2 · 下一步见 [PROJECT_PROGRESS.md §5 轨 A](PROJECT_PROGRESS.md#当前一周双轨并行)（IMU 优先）

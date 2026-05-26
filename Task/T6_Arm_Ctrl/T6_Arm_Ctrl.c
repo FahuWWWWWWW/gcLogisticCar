@@ -10,7 +10,7 @@
 void T6_Arm_Ctrl_Task(void *argument)
 {
     (void)argument;
-    RTT_LogPrintf(RTT_TERM_TASK, "[T6] Arm Ctrl task started\n");
+    RTT_LOG_T6("[T6] Arm Ctrl task started\n");
     for (;;) {
         osDelay(10);
     }

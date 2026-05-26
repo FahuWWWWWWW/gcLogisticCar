@@ -57,7 +57,7 @@ void Chassis_EStop(void)
 void T4_Chassis_Ctrl_Task(void *argument)
 {
   (void)argument;
-  RTT_LogPrintf(RTT_TERM_TASK, "[T4] Chassis idle (enable Chassis_SetVelocity test manually)\n");
+  RTT_LOG_T4("[T4] Chassis idle (enable Chassis_SetVelocity test manually)\n");
 
   for (;;)
   {

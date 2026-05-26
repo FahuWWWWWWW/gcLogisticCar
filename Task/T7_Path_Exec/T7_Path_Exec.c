@@ -10,7 +10,7 @@
 void T7_Path_Exec_Task(void *argument)
 {
     (void)argument;
-    RTT_LogPrintf(RTT_TERM_TASK, "[T7] Path Exec task started\n");
+    RTT_LOG_T7("[T7] Path Exec task started\n");
     for (;;) {
         osDelay(50);
     }

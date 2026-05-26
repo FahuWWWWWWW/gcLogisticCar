@@ -1,17 +1,89 @@
 /**
  * @file    T3_Odometry.c
- * @brief   T3_Odometry 任务实现
+ * @brief   100Hz 里程计：BSP IMU 航向 + 轮速 FK（轮速待 T2 接入）
  */
 
 #include "T3_Odometry.h"
+#include "bsp_imu.h"
+#include "chassis_odom.h"
+#include "odom_state.h"
 #include "rtt_channel.h"
 #include "cmsis_os.h"
+#include "FreeRTOS.h"
+#include "task.h"
+
+#ifndef ODOM_L_HALF_M
+#define ODOM_L_HALF_M  0.20f
+#endif
+#ifndef ODOM_W_HALF_M
+#define ODOM_W_HALF_M  0.20f
+#endif
+#ifndef ODOM_WHEEL_R_M
+#define ODOM_WHEEL_R_M 0.03f
+#endif
+
+#define T3_ODOM_HZ           100U
+#define T3_LOG_INTERVAL_MS   500U
 
 void T3_Odometry_Task(void *argument)
 {
-    (void)argument;
-    RTT_LogPrintf(RTT_TERM_TASK, "[T3] Odometry task started\n");
-    for (;;) {
-        osDelay(10);
+  (void)argument;
+
+  ChassisOdom_t odom;
+  TickType_t last_wake = xTaskGetTickCount();
+  uint32_t log_tick = (uint32_t)last_wake;
+  uint32_t imu_ok = 0U;
+  uint32_t imu_miss = 0U;
+
+  OdomState_Init();
+  ChassisOdom_Init(&odom, ODOM_L_HALF_M, ODOM_W_HALF_M, ODOM_WHEEL_R_M);
+  ChassisOdom_SetDt(&odom, 1.0f / (float)T3_ODOM_HZ);
+
+  RTT_LOG_T3("[T3] Odometry %.0f Hz (IMU + FK, wheels pending T2)\n", (double)T3_ODOM_HZ);
+
+  osDelay(300);
+
+  for (;;)
+  {
+    IMU_Data_t imu;
+    OdomState_t snap;
+    float v_wheel[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    if (BSP_IMU_GetPose(&imu))
+    {
+      imu_ok++;
+      ChassisOdom_UpdateImu(&odom, imu.yaw_deg_cont);
+      ChassisOdom_UpdateWheels(&odom, v_wheel);
+
+      snap.x_m = odom.x_m;
+      snap.y_m = odom.y_m;
+      snap.theta_rad = odom.theta_rad;
+      snap.yaw_deg = imu.yaw_deg;
+      snap.gyro_z_dps = imu.gyro_z_dps;
+      snap.timestamp_ms = imu.timestamp_ms;
+      snap.valid = true;
+      OdomState_Update(&snap);
     }
+    else
+    {
+      imu_miss++;
+    }
+
+    {
+      uint32_t now = osKernelGetTickCount();
+      if ((now - log_tick) >= pdMS_TO_TICKS(T3_LOG_INTERVAL_MS))
+      {
+        log_tick = now;
+        RTT_LOG_T3("[T3] x=%.3f m y=%.3f m yaw=%.2f deg gz=%.3f dps ok=%lu miss=%lu\n",
+                   (double)odom.x_m,
+                   (double)odom.y_m,
+                   (double)imu.yaw_deg,
+                   (double)imu.gyro_z_dps,
+                   (unsigned long)imu_ok,
+                   (unsigned long)imu_miss);
+      }
+    }
+
+    vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(1000U / T3_ODOM_HZ));
+  }
 }

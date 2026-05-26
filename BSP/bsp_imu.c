@@ -11,6 +11,22 @@
 #include "task.h"
 #include <string.h>
 
+#if defined(__has_include)
+#  if __has_include("imu_calib_apply.h")
+#    include "imu_calib_apply.h"
+#  endif
+#endif
+
+#ifndef IMU_HOST_YAW_OFFSET_DEG
+#define IMU_HOST_YAW_OFFSET_DEG  0.0f
+#endif
+#ifndef IMU_HOST_GYRO_OFFSET_DPS
+#define IMU_HOST_GYRO_OFFSET_DPS 0.0f
+#endif
+#ifndef IMU_HOST_GYRO_SCALE
+#define IMU_HOST_GYRO_SCALE      1.0f
+#endif
+
 #define IMU_FRAME_HEADER     0x55U
 #define IMU_TYPE_GYRO        0x52U
 #define IMU_TYPE_ANGLE       0x53U
@@ -22,21 +38,54 @@
 #define ANGLE_SCALE    180.0f
 #define GYRO_DPS_SCALE 2000.0f
 
-#define CALIB_SAMPLE_COUNT 20U
-#define IMU_FRAME_WAIT_MS  800U
+#define CALIB_SAMPLE_COUNT  BSP_IMU_BOOT_ZERO_SAMPLES
+#define IMU_FRAME_WAIT_MS   800U
+#define IMU_BOOT_ZERO_MS    3000U
+#define IMU_STALE_MS        100U
+
+#define HWT101_CFG_FRAME_LEN  5U
+#define HWT101_CFG_UNLOCK_MS  10U
+#define HWT101_CFG_SAVE_MS    10U
+#define HWT101_MODULE_CAL_MS  25000U
+
+typedef struct
+{
+  IMU_Data_t data;
+  uint32_t seq;
+} IMU_Snap_t;
 
 static uint8_t g_imu_dma_buf[IMU_DMA_BUFFER_SIZE];
 static BSP_RingBuffer_t g_imu_rb;
 static uint8_t g_imu_rb_mem[IMU_RINGBUFFER_SIZE];
 
-static IMU_Data_t g_imu_data;
+static IMU_Data_t g_imu_work;
+static IMU_Snap_t g_imu_snap[2];
+static volatile uint8_t g_imu_active;
+static uint32_t g_sample_seq;
+
 static BSP_IMU_Stats_t g_stats;
 static uint32_t g_queue_puts;
+static uint32_t g_last_rx_ms;
+
+static TaskHandle_t g_notify_task;
+
+BSP_IMU_Dbg_t g_bsp_imu_dbg;
 
 static float g_yaw_offset;
+static float g_gyro_z_offset;
+static float g_gyro_scale;
+static float g_yaw_deg_cont;
+static float g_yaw_wrapped_prev;
+static uint8_t g_yaw_cont_inited;
 static IMU_CalibState_t g_calib_state = IMU_CALIB_IDLE;
 static uint8_t g_calib_counter;
 static float g_calib_yaw_sum;
+
+static uint8_t g_boot_zero_pending;
+static uint8_t g_boot_yaw_n;
+static uint8_t g_boot_gyro_n;
+static float g_boot_yaw_sum;
+static float g_boot_gyro_sum;
 
 static uint8_t g_frame[IMU_FRAME_LEN];
 static uint8_t g_frame_idx;
@@ -62,9 +111,164 @@ static float int16_to_gyro_dps(int16_t raw)
   return ((float)raw * GYRO_DPS_SCALE) / GYRO_SCALE;
 }
 
+static int16_t wit_i16_le(const uint8_t *frame, uint8_t idx)
+{
+  return (int16_t)((uint16_t)frame[idx] | ((uint16_t)frame[idx + 1U] << 8));
+}
+
+/** 0x53：Roll/Pitch/Yaw 标准布局，航向在 byte6-7 */
+static int16_t imu_parse_yaw_raw(const uint8_t *frame)
+{
+  return wit_i16_le(frame, 6U);
+}
+
+/** 0x52：HWT101 用 Wy@4-5；WT61 用 Wz@6-7 */
+static int16_t imu_parse_yaw_rate_raw(const uint8_t *frame)
+{
+#if BSP_IMU_HWT101_GYRO_USE_WY
+  return wit_i16_le(frame, 4U);
+#else
+  return wit_i16_le(frame, 6U);
+#endif
+}
+
+static void imu_snapshot_publish(void);
+static void imu_parse_stream(void);
+
+static void imu_dbg_refresh(void)
+{
+  g_bsp_imu_dbg.yaw_offset_deg = g_yaw_offset;
+  g_bsp_imu_dbg.gyro_offset_dps = g_gyro_z_offset;
+  g_bsp_imu_dbg.gyro_scale = g_gyro_scale;
+  g_bsp_imu_dbg.yaw_deg = g_imu_work.yaw_deg;
+  g_bsp_imu_dbg.yaw_deg_cont = g_yaw_deg_cont;
+  g_bsp_imu_dbg.gyro_z_dps = g_imu_work.gyro_z_dps;
+  g_bsp_imu_dbg.last_yaw_raw = g_stats.last_yaw_raw;
+  g_bsp_imu_dbg.last_gz_raw = g_stats.last_gz_raw;
+  g_bsp_imu_dbg.angle_frames = g_stats.angle_frames;
+  g_bsp_imu_dbg.gyro_frames = g_stats.gyro_frames;
+  g_bsp_imu_dbg.checksum_errors = g_stats.checksum_errors;
+  g_bsp_imu_dbg.boot_zero_done = (g_boot_zero_pending == 0U) ? 1U : 0U;
+  g_bsp_imu_dbg.angle_ok = g_imu_work.angle_ok ? 1U : 0U;
+  g_bsp_imu_dbg.gyro_ok = g_imu_work.gyro_ok ? 1U : 0U;
+}
+
+static void imu_yaw_zero_apply_to_work(void)
+{
+  g_yaw_deg_cont = 0.0f;
+  g_yaw_wrapped_prev = 0.0f;
+  g_yaw_cont_inited = 1U;
+  g_imu_work.yaw_deg = 0.0f;
+  g_imu_work.yaw_deg_cont = 0.0f;
+}
+
+static void imu_boot_zero_try_finish(void)
+{
+  bool yaw_done = !BSP_IMU_ZERO_YAW_AT_BOOT || (g_boot_yaw_n >= CALIB_SAMPLE_COUNT);
+  bool gyro_done = !BSP_IMU_ZERO_GYRO_AT_BOOT || (g_boot_gyro_n >= CALIB_SAMPLE_COUNT);
+
+  if (!yaw_done || !gyro_done)
+  {
+    return;
+  }
+
+#if BSP_IMU_ZERO_YAW_AT_BOOT
+  g_yaw_offset = g_boot_yaw_sum / (float)CALIB_SAMPLE_COUNT;
+  imu_yaw_zero_apply_to_work();
+#endif
+
+#if BSP_IMU_ZERO_GYRO_AT_BOOT
+  g_gyro_z_offset = g_boot_gyro_sum / (float)CALIB_SAMPLE_COUNT;
+  g_imu_work.gyro_z_dps = 0.0f;
+#endif
+
+  g_boot_zero_pending = 0U;
+  imu_snapshot_publish();
+}
+
+static void imu_boot_zero_on_angle(int16_t yaw_raw)
+{
+  if ((g_boot_zero_pending == 0U) || !BSP_IMU_ZERO_YAW_AT_BOOT)
+  {
+    return;
+  }
+  if (g_boot_yaw_n >= CALIB_SAMPLE_COUNT)
+  {
+    return;
+  }
+
+  g_boot_yaw_sum += int16_to_angle_deg(yaw_raw);
+  g_boot_yaw_n++;
+  imu_boot_zero_try_finish();
+}
+
+static void imu_boot_zero_on_gyro(int16_t gz_raw)
+{
+  if ((g_boot_zero_pending == 0U) || !BSP_IMU_ZERO_GYRO_AT_BOOT)
+  {
+    return;
+  }
+  if (g_boot_gyro_n >= CALIB_SAMPLE_COUNT)
+  {
+    return;
+  }
+
+  g_boot_gyro_sum += int16_to_gyro_dps(gz_raw);
+  g_boot_gyro_n++;
+  imu_boot_zero_try_finish();
+}
+
+static void imu_boot_zero_begin(void)
+{
+  g_boot_zero_pending = 1U;
+  g_boot_yaw_n = 0U;
+  g_boot_gyro_n = 0U;
+  g_boot_yaw_sum = 0.0f;
+  g_boot_gyro_sum = 0.0f;
+}
+
+static bool imu_run_boot_zero(uint32_t timeout_ms)
+{
+  uint32_t t0 = HAL_GetTick();
+
+  if (!BSP_IMU_ZERO_YAW_AT_BOOT && !BSP_IMU_ZERO_GYRO_AT_BOOT)
+  {
+    return true;
+  }
+
+  imu_boot_zero_begin();
+
+  while ((g_boot_zero_pending != 0U) && ((HAL_GetTick() - t0) < timeout_ms))
+  {
+    imu_parse_stream();
+    BSP_DelayMs(5);
+  }
+
+  return (g_boot_zero_pending == 0U);
+}
+
+static void imu_snapshot_publish(void)
+{
+  uint8_t back = (uint8_t)(g_imu_active ^ 1U);
+  uint32_t now = HAL_GetTick();
+
+  g_imu_work.yaw_deg_cont = g_yaw_deg_cont;
+  g_imu_work.valid = g_imu_work.angle_ok;
+  g_imu_work.timestamp_ms = now;
+
+  g_imu_snap[back].data = g_imu_work;
+  g_imu_snap[back].seq = ++g_sample_seq;
+  __DMB();
+  g_imu_active = back;
+  imu_dbg_refresh();
+}
+
 static void imu_on_angle_frame(const uint8_t *frame)
 {
-  int16_t yaw_raw = (int16_t)((uint16_t)frame[7] | ((uint16_t)frame[6] << 8));
+  int16_t yaw_raw = imu_parse_yaw_raw(frame);
+
+  imu_boot_zero_on_angle(yaw_raw);
+
   float yaw = int16_to_angle_deg(yaw_raw) - g_yaw_offset;
 
   while (yaw > 180.0f)
@@ -76,9 +280,32 @@ static void imu_on_angle_frame(const uint8_t *frame)
     yaw += 360.0f;
   }
 
-  g_imu_data.yaw_deg = yaw;
-  g_imu_data.timestamp_ms = HAL_GetTick();
-  g_imu_data.valid = true;
+  g_stats.last_yaw_raw = yaw_raw;
+  g_imu_work.yaw_deg = yaw;
+
+  if (!g_yaw_cont_inited)
+  {
+    g_yaw_deg_cont = yaw;
+    g_yaw_wrapped_prev = yaw;
+    g_yaw_cont_inited = 1U;
+  }
+  else
+  {
+    float dy = yaw - g_yaw_wrapped_prev;
+    if (dy > 180.0f)
+    {
+      dy -= 360.0f;
+    }
+    if (dy < -180.0f)
+    {
+      dy += 360.0f;
+    }
+    g_yaw_deg_cont += dy;
+    g_yaw_wrapped_prev = yaw;
+  }
+
+  g_imu_work.angle_ok = true;
+  g_imu_work.angle_time_ms = HAL_GetTick();
   g_stats.angle_frames++;
 
   if (g_calib_state == IMU_CALIB_IN_PROGRESS)
@@ -91,16 +318,26 @@ static void imu_on_angle_frame(const uint8_t *frame)
       g_calib_state = IMU_CALIB_DONE;
       g_calib_counter = 0;
       g_calib_yaw_sum = 0.0f;
+      imu_yaw_zero_apply_to_work();
     }
   }
+
+  imu_snapshot_publish();
 }
 
 static void imu_on_gyro_frame(const uint8_t *frame)
 {
-  int16_t gz_raw = (int16_t)((uint16_t)frame[7] | ((uint16_t)frame[6] << 8));
-  g_imu_data.gyro_z_dps = int16_to_gyro_dps(gz_raw);
-  g_imu_data.timestamp_ms = HAL_GetTick();
+  int16_t gz_raw = imu_parse_yaw_rate_raw(frame);
+
+  imu_boot_zero_on_gyro(gz_raw);
+
+  g_stats.last_gz_raw = gz_raw;
+  g_imu_work.gyro_z_dps = (int16_to_gyro_dps(gz_raw) - g_gyro_z_offset) * g_gyro_scale;
+  g_imu_work.gyro_ok = true;
+  g_imu_work.gyro_time_ms = HAL_GetTick();
   g_stats.gyro_frames++;
+
+  imu_snapshot_publish();
 }
 
 static void imu_dispatch_frame(const uint8_t *frame)
@@ -137,7 +374,27 @@ static void imu_feed_byte(uint8_t b)
       g_sync_state = 1U;
     }
     break;
+
   case 1:
+    if ((b == IMU_TYPE_GYRO) || (b == IMU_TYPE_ANGLE))
+    {
+      g_frame[1] = b;
+      g_frame_idx = 2U;
+      g_sync_state = 2U;
+    }
+    else if (b == IMU_FRAME_HEADER)
+    {
+      g_frame[0] = b;
+      g_frame_idx = 1U;
+    }
+    else
+    {
+      g_sync_state = 0U;
+      g_frame_idx = 0U;
+    }
+    break;
+
+  case 2:
     g_frame[g_frame_idx++] = b;
     if (g_frame_idx >= IMU_FRAME_LEN)
     {
@@ -146,6 +403,7 @@ static void imu_feed_byte(uint8_t b)
       g_frame_idx = 0U;
     }
     break;
+
   default:
     g_sync_state = 0U;
     g_frame_idx = 0U;
@@ -163,6 +421,31 @@ static void imu_parse_stream(void)
   }
 }
 
+static IMU_Data_t imu_read_active(void)
+{
+  uint8_t idx = g_imu_active;
+  __DMB();
+  return g_imu_snap[idx].data;
+}
+
+static bool imu_angle_fresh(IMU_Data_t d)
+{
+  if (!d.angle_ok)
+  {
+    return false;
+  }
+  return ((HAL_GetTick() - d.angle_time_ms) <= IMU_STALE_MS);
+}
+
+static bool imu_gyro_fresh(IMU_Data_t d)
+{
+  if (!d.gyro_ok)
+  {
+    return false;
+  }
+  return ((HAL_GetTick() - d.gyro_time_ms) <= IMU_STALE_MS);
+}
+
 static bool imu_wait_for_stream(uint32_t timeout_ms)
 {
   uint32_t t0 = HAL_GetTick();
@@ -170,7 +453,7 @@ static bool imu_wait_for_stream(uint32_t timeout_ms)
   while ((HAL_GetTick() - t0) < timeout_ms)
   {
     imu_parse_stream();
-    if ((g_stats.angle_frames > 0U) || (g_stats.gyro_frames > 0U))
+    if (imu_angle_fresh(imu_read_active()))
     {
       return true;
     }
@@ -179,12 +462,35 @@ static bool imu_wait_for_stream(uint32_t timeout_ms)
   return false;
 }
 
+static void imu_notify_task_from_isr(void)
+{
+  if (g_notify_task == NULL)
+  {
+    return;
+  }
+
+  BaseType_t hp = pdFALSE;
+  vTaskNotifyGiveFromISR(g_notify_task, &hp);
+  portYIELD_FROM_ISR(hp);
+}
+
 bool BSP_IMU_Init(void)
 {
-  memset(&g_imu_data, 0, sizeof(g_imu_data));
+  memset(&g_imu_work, 0, sizeof(g_imu_work));
+  memset(g_imu_snap, 0, sizeof(g_imu_snap));
   memset(&g_stats, 0, sizeof(g_stats));
+  g_imu_active = 0U;
+  g_sample_seq = 0U;
   g_queue_puts = 0U;
+  g_last_rx_ms = 0U;
+  memset(&g_bsp_imu_dbg, 0, sizeof(g_bsp_imu_dbg));
   g_yaw_offset = 0.0f;
+  g_gyro_z_offset = 0.0f;
+  g_gyro_scale = IMU_HOST_GYRO_SCALE;
+  g_boot_zero_pending = 0U;
+  g_yaw_deg_cont = 0.0f;
+  g_yaw_wrapped_prev = 0.0f;
+  g_yaw_cont_inited = 0U;
   g_sync_state = 0U;
   g_frame_idx = 0U;
 
@@ -204,7 +510,23 @@ bool BSP_IMU_Init(void)
     return false;
   }
 
+  if (!imu_run_boot_zero(IMU_BOOT_ZERO_MS))
+  {
+    (void)HAL_UART_AbortReceive(&huart2);
+    return false;
+  }
+
+  g_yaw_offset += IMU_HOST_YAW_OFFSET_DEG;
+  g_gyro_z_offset += IMU_HOST_GYRO_OFFSET_DPS;
+  g_gyro_scale = IMU_HOST_GYRO_SCALE;
+  imu_dbg_refresh();
+
   return true;
+}
+
+void BSP_IMU_SetNotifyTask(void *task_handle)
+{
+  g_notify_task = (TaskHandle_t)task_handle;
 }
 
 void BSP_IMU_RxIdleCallback(uint16_t size)
@@ -215,11 +537,15 @@ void BSP_IMU_RxIdleCallback(uint16_t size)
   }
 
   g_stats.rx_bytes += size;
+  g_last_rx_ms = HAL_GetTick();
+
   size_t wrote = BSP_RB_Write(&g_imu_rb, g_imu_dma_buf, size);
   if (wrote < size)
   {
     g_stats.rb_overflow++;
   }
+
+  imu_notify_task_from_isr();
 
   (void)HAL_UARTEx_ReceiveToIdle_DMA(&huart2, g_imu_dma_buf, sizeof(g_imu_dma_buf));
 }
@@ -231,30 +557,63 @@ void BSP_IMU_ProcessTask(void)
 
 bool BSP_IMU_GetData(IMU_Data_t *data)
 {
-  if ((data == NULL) || !g_imu_data.valid)
+  return BSP_IMU_GetPose(data);
+}
+
+bool BSP_IMU_GetPose(IMU_Data_t *pose)
+{
+  IMU_Data_t d;
+
+  if (pose == NULL)
   {
     return false;
   }
 
-  taskENTER_CRITICAL();
-  *data = g_imu_data;
-  taskEXIT_CRITICAL();
-  return true;
+  d = imu_read_active();
+  *pose = d;
+  return imu_angle_fresh(d) && imu_gyro_fresh(d);
+}
+
+uint32_t BSP_IMU_GetSampleSeq(void)
+{
+  uint8_t idx = g_imu_active;
+  __DMB();
+  return g_imu_snap[idx].seq;
 }
 
 float BSP_IMU_GetYaw(void)
 {
-  return g_imu_data.yaw_deg;
+  return imu_read_active().yaw_deg;
+}
+
+float BSP_IMU_GetYawContinuous(void)
+{
+  return imu_read_active().yaw_deg_cont;
 }
 
 float BSP_IMU_GetGyroZ(void)
 {
-  return g_imu_data.gyro_z_dps;
+  return imu_read_active().gyro_z_dps;
 }
 
 bool BSP_IMU_IsValid(void)
 {
-  return g_imu_data.valid;
+  IMU_Data_t d = imu_read_active();
+  return imu_angle_fresh(d) && imu_gyro_fresh(d);
+}
+
+bool BSP_IMU_IsAngleValid(void)
+{
+  return imu_angle_fresh(imu_read_active());
+}
+
+bool BSP_IMU_IsLinkOk(void)
+{
+  if (g_last_rx_ms == 0U)
+  {
+    return false;
+  }
+  return ((HAL_GetTick() - g_last_rx_ms) <= IMU_STALE_MS);
 }
 
 void BSP_IMU_StartCalibration(void)
@@ -269,9 +628,28 @@ IMU_CalibState_t BSP_IMU_GetCalibState(void)
   return g_calib_state;
 }
 
+void BSP_IMU_ZeroYaw(void)
+{
+  g_yaw_offset += imu_read_active().yaw_deg;
+  imu_yaw_zero_apply_to_work();
+  imu_snapshot_publish();
+}
+
 void BSP_IMU_ResetYaw(void)
 {
-  g_yaw_offset += g_imu_data.yaw_deg;
+  BSP_IMU_ZeroYaw();
+}
+
+void BSP_IMU_GetCalibView(BSP_IMU_Dbg_t *view)
+{
+  if (view == NULL)
+  {
+    return;
+  }
+  taskENTER_CRITICAL();
+  imu_dbg_refresh();
+  *view = g_bsp_imu_dbg;
+  taskEXIT_CRITICAL();
 }
 
 void BSP_IMU_GetStats(BSP_IMU_Stats_t *stats)
@@ -293,4 +671,90 @@ uint32_t BSP_IMU_GetQueuePutCount(void)
 void BSP_IMU_NotifyQueuePut(void)
 {
   g_queue_puts++;
+}
+
+static void imu_cfg_delay_ms(uint32_t ms)
+{
+  if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING)
+  {
+    vTaskDelay(pdMS_TO_TICKS(ms));
+  }
+  else
+  {
+    BSP_DelayMs(ms);
+  }
+}
+
+static void imu_cfg_unlock(void)
+{
+  (void)BSP_IMU_SendCommand(HWT101_CMD_UNLOCK_KEY, HWT101_UNLOCK_VALUE);
+  imu_cfg_delay_ms(HWT101_CFG_UNLOCK_MS);
+}
+
+bool BSP_IMU_SendCommand(uint8_t cmd, uint16_t data)
+{
+  uint8_t buffer[HWT101_CFG_FRAME_LEN];
+
+  buffer[0] = 0xFFU;
+  buffer[1] = 0xAAU;
+  buffer[2] = cmd;
+  buffer[3] = (uint8_t)(data & 0xFFU);
+  buffer[4] = (uint8_t)((data >> 8) & 0xFFU);
+
+  return (HAL_UART_Transmit(&huart2, buffer, sizeof(buffer), 100U) == HAL_OK);
+}
+
+void BSP_IMU_SaveConfig(void)
+{
+  imu_cfg_unlock();
+  (void)BSP_IMU_SendCommand(HWT101_CMD_SAVE_CONFIG, 0U);
+  imu_cfg_delay_ms(HWT101_CFG_SAVE_MS);
+}
+
+void BSP_IMU_SetModuleBaudRate(uint8_t baud_reg)
+{
+  imu_cfg_unlock();
+  (void)BSP_IMU_SendCommand(HWT101_CMD_SET_BAUD_RATE, baud_reg);
+  imu_cfg_delay_ms(HWT101_CFG_UNLOCK_MS);
+  BSP_IMU_SaveConfig();
+}
+
+void BSP_IMU_SetModuleOutputRate(uint8_t rate_reg)
+{
+  imu_cfg_unlock();
+  (void)BSP_IMU_SendCommand(HWT101_CMD_SET_OUTPUT_RATE, rate_reg);
+  imu_cfg_delay_ms(HWT101_CFG_UNLOCK_MS);
+  BSP_IMU_SaveConfig();
+}
+
+bool BSP_IMU_ApplyDefaultModuleConfig(void)
+{
+  BSP_IMU_SetModuleOutputRate(HWT101_OUTPUT_RATE_100HZ);
+  return true;
+}
+
+void BSP_IMU_ModuleCalibrateYaw(void)
+{
+  imu_cfg_unlock();
+  (void)BSP_IMU_SendCommand(HWT101_CMD_CALIBRATE_YAW, HWT101_CALIBRATE_YAW_VALUE);
+  imu_cfg_delay_ms(HWT101_MODULE_CAL_MS);
+  imu_cfg_unlock();
+  (void)BSP_IMU_SendCommand(HWT101_CMD_YAW_ZERO, 0U);
+  imu_cfg_delay_ms(HWT101_CFG_UNLOCK_MS);
+  BSP_IMU_SaveConfig();
+}
+
+void BSP_IMU_SetModuleYawZero(void)
+{
+  imu_cfg_unlock();
+  (void)BSP_IMU_SendCommand(HWT101_CMD_YAW_ZERO, 0U);
+  imu_cfg_delay_ms(HWT101_CFG_UNLOCK_MS);
+  BSP_IMU_SaveConfig();
+}
+
+void BSP_IMU_ModuleResetDefaults(void)
+{
+  imu_cfg_unlock();
+  (void)BSP_IMU_SendCommand(HWT101_CMD_RST_REGISTERS, 0U);
+  imu_cfg_delay_ms(HWT101_CFG_UNLOCK_MS);
 }

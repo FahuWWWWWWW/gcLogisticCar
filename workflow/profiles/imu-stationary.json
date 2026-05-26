@@ -1,0 +1,52 @@
+{
+  "_comment": "静止 IMU 采集：启动写 100Hz，RTT 25s，供 analyze-imu-rtt.ps1",
+  "id": "imu-stationary",
+  "title": "IMU 静止数据采集",
+  "description": "配置 100Hz 后采集静止 RTT，含 yaw_raw/gz_raw",
+  "version": 1,
+
+  "target": {
+    "elf": "build/{preset}/gcLogisticCar.elf",
+    "device": "STM32F407VE",
+    "jlink_speed": 4000
+  },
+
+  "pipeline": {
+    "build": { "enabled": true },
+    "flash": { "enabled": true },
+    "settle": {
+      "enabled": true,
+      "seconds": 6,
+      "label": "等待 100Hz 配置与 IMU 稳定"
+    }
+  },
+
+  "host_test": { "enabled": false },
+
+  "observability": {
+    "rtt": {
+      "enabled": true,
+      "requires_probe": "JLink",
+      "tool": "D:/JLink/JLinkRTTLogger.exe",
+      "channel": 0,
+      "capture_seconds": 25,
+      "overlap_with_host_test": false,
+      "patterns": {
+        "required": [
+          "[T1] IMU ok",
+          "[T1] yaw",
+          "gz_raw="
+        ],
+        "forbidden": [
+          "[T1] IMU init FAILED",
+          "HardFault"
+        ],
+        "min_lines": 20
+      }
+    }
+  },
+
+  "debug_launch": {
+    "JLink": "gcLogisticCar: Debug (J-Link)"
+  }
+}

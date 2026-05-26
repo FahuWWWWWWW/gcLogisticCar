@@ -47,6 +47,8 @@ set(GC_TASK_EXTRA_SOURCES
     Task/T5_Comm/comm_led.c
     Task/T5_Comm/pi_protocol/pi_protocol.c
     Task/T5_Comm/pi_protocol/pi_protocol_dispatch.c
+    Task/T3_Odometry/odom_state.c
+    Task/T3_Odometry/chassis_odom.c
 )
 
 list(APPEND GC_TASK_INCLUDE_DIRS Task/T5_Comm/pi_protocol)
@@ -71,6 +73,7 @@ set(GC_BSP_INCLUDE_DIRS
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Tool/RTT/SEGGER_RTT.c
     Tool/RTT/SEGGER_RTT_printf.c
+    Tool/RTT/rtt_log.c
     Tool/RingBuffer/lwrb/src/lwrb/lwrb.c
     ${GC_TASK_SOURCES}
     ${GC_TASK_EXTRA_SOURCES}
@@ -90,3 +93,6 @@ list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
 target_link_libraries(${CMAKE_PROJECT_NAME}
     stm32cubemx
 )
+
+# RTT_LogPrintfEx 使用 snprintf 的 %f
+target_link_options(${CMAKE_PROJECT_NAME} PRIVATE -u _printf_float)

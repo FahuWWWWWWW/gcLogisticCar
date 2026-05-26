@@ -1,0 +1,35 @@
+{
+  "_comment": "陀螺仪标定：imu-gyro-calibrate.ps1 交互旋转 + 生成 BSP/imu_calib_apply.h",
+  "id": "imu-gyro-calibrate",
+  "title": "IMU 陀螺仪自动化标定",
+  "description": "静止基准 → 顺时针 90° → 分析 ∫gz 与 Δyaw → 写标定头文件",
+  "version": 1,
+
+  "target": {
+    "elf": "build/{preset}/gcLogisticCar.elf",
+    "device": "STM32F407VE",
+    "jlink_speed": 4000
+  },
+
+  "pipeline": {
+    "build": { "enabled": false },
+    "flash": { "enabled": false },
+    "settle": { "enabled": false }
+  },
+
+  "host_test": {
+    "enabled": true,
+    "runner": "powershell",
+    "script": "workflow/scripts/imu-gyro-calibrate.ps1",
+    "extra_args": [],
+    "success_exit_codes": [0]
+  },
+
+  "observability": {
+    "rtt": { "enabled": false }
+  },
+
+  "debug_launch": {
+    "JLink": "gcLogisticCar: Debug (J-Link)"
+  }
+}

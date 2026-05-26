@@ -10,7 +10,7 @@
 void T8_Display_Task(void *argument)
 {
     (void)argument;
-    RTT_LogPrintf(RTT_TERM_TASK, "[T8] Display task started\n");
+    RTT_LOG_T8("[T8] Display task started\n");
     for (;;) {
         osDelay(100);
     }
