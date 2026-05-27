@@ -10,10 +10,10 @@
 #include "rtt_channel.h"
 #include "cmsis_os.h"
 
-#define CAN_PROBE_MOTOR_ID  0x01U
+#define CAN_PROBE_MOTOR_ID 0x01U
 #define CAN_PROBE_INTERVAL_MS 1000U
 /** 1=每 250ms 发测试帧 0x100，便于 Cangaroo 抓线（联调完改 0） */
-#define CAN_WIRE_TEST_BEACON  0
+#define CAN_WIRE_TEST_BEACON 1
 #define CAN_BEACON_INTERVAL_MS 250U
 
 void T2_Encoder_Rx_Task(void *argument)

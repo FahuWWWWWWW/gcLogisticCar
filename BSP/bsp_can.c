@@ -88,9 +88,10 @@ void BSP_CAN_RecoverBus(void)
 
 bool BSP_CAN_StartBus(void)
 {
-  if ((hcan1.State == HAL_CAN_STATE_LISTENING)
-      && ((hcan1.Instance->MSR & CAN_MSR_INAK) == 0U))
+  if ((hcan1.State == HAL_CAN_STATE_LISTENING) && ((hcan1.Instance->MSR & CAN_MSR_INAK) == 0U))
   {
+    /* 幂等激活 RX FIFO0 通知：Stop→Start 路径下避免丢中断 */
+    (void)HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING);
     g_can_bus_started = 1U;
     return true;
   }
@@ -108,8 +109,7 @@ bool BSP_CAN_StartBus(void)
   if (hcan1.State == HAL_CAN_STATE_ERROR)
   {
     BSP_CAN_FullRestart();
-    if ((hcan1.State == HAL_CAN_STATE_LISTENING)
-        && ((hcan1.Instance->MSR & CAN_MSR_INAK) == 0U))
+    if ((hcan1.State == HAL_CAN_STATE_LISTENING) && ((hcan1.Instance->MSR & CAN_MSR_INAK) == 0U))
     {
       g_can_bus_started = 1U;
       return true;
@@ -274,10 +274,14 @@ void can_SendCmd(__IO uint8_t *cmd, uint8_t len)
 
     g_can_stats.tx_ok++;
 
+    /* 仅等"刚提交那个邮箱"完成发送（最多 ~2ms@500k 一帧），
+     * 不再死等三邮箱全清；超时直接返回，由 HAL TSR/ESR 反映状态。
+     * ⚠ [TIMING-SENSITIVE] 单帧最坏 ~250µs；2ms 足以覆盖一次重传。
+     */
     uint32_t timeout = 0U;
-    while (HAL_CAN_GetTxMailboxesFreeLevel(&hcan1) != 3U)
+    while (HAL_CAN_IsTxMessagePending(&hcan1, tx_mailbox) != 0U)
     {
-      if (++timeout > 10000U)
+      if (++timeout > 200000U)
       {
         break;
       }
