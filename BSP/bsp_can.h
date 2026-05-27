@@ -30,9 +30,38 @@ typedef struct
 
 void can_SendCmd(__IO uint8_t *cmd, uint8_t len);
 
+/** 离开 Init 并开 RX 中断；可重复调用，已启动则直接返回 true */
+bool BSP_CAN_StartBus(void);
+/** Bus-Off 或发送失败时尝试 Stop→Start 恢复 */
+void BSP_CAN_RecoverBus(void);
+/** DeInit + MX_CAN1_Init（State=ERROR 或硬件卡 INIT 时） */
+void BSP_CAN_FullRestart(void);
+bool BSP_CAN_IsBusOff(void);
+
 void BSP_CAN_GetStats(BSP_CAN_Stats_t *stats);
 void BSP_CAN_ClearRxFlag(void);
 bool BSP_CAN_TakeRxFlag(void);
+
+/** J-Link / 联调用：周期刷新，供 Mem32 读取 */
+typedef struct
+{
+  uint32_t tx_ok;
+  uint32_t tx_fail;
+  uint32_t rx_frames;
+  uint8_t hal_state;
+  uint8_t bus_started;
+  uint8_t inak;
+  uint8_t bus_off;
+  uint32_t msr;
+  uint32_t esr;
+  uint32_t tsr;
+} CAN_BusMonitor_t;
+
+extern volatile CAN_BusMonitor_t g_can_bus_monitor;
+
+void BSP_CAN_RefreshMonitor(void);
+/** 发一帧扩展 ID 0x00000100（联调 Cangaroo 用） */
+void BSP_CAN_SendWireTestBeacon(void);
 
 extern __IO CAN_t can;
 

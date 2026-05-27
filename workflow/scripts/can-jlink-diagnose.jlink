@@ -1,0 +1,17 @@
+ExitOnError 1
+Device STM32F407VE
+SelectInterface SWD
+Speed 4000
+Connect
+R
+LoadFile "e:\Learning\Competition\GC_Competition\2027_GC_C\gcLogisticCar\gcLogisticCar\build\Debug\gcLogisticCar.elf"
+R
+G
+Sleep 8000
+H
+WriteHostOnly = 1
+Mem32 0x20006AB8, 1
+Mem32 0x20006F20, 12
+Mem32 0x40006400, 8
+Regs
+Exit

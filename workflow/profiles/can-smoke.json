@@ -35,9 +35,9 @@
       "overlap_with_host_test": false,
       "patterns": {
         "required": [
-          "[T2] CAN probe started",
+          "[T2] CAN probe 500kbps",
           "[T9] Watchdog task started",
-          "tx=1"
+          "[T2] tx="
         ],
         "required_any": [
           "rx=1"

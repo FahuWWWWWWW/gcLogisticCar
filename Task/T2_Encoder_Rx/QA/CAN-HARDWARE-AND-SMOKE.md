@@ -120,6 +120,21 @@ Workflow 若因 `required_any: rx=1` 失败，属正常；见下节「无电机 
 | tx 不增 | CAN 未 Start、调试时 CAN 被 DBG 停住、收发器未供电 |
 | USB-CAN 看不到 | 未共地、终端电阻/布线过长、PC 工具波特率错误 |
 | rx 乱增 | 总线上其它节点、过滤器未开 |
+| `INAK=1` / `trap=4` | PD0/PD1 接错或排针反标；见 [`CAN-DEBUG-REPORT-20260528.md`](CAN-DEBUG-REPORT-20260528.md) |
+| Cangaroo Trace 全空 | CANH/CANL 未到 CANable、Listen only、勿用 RX–TX 短接代替总线 |
+
+### 外置 TJA1050 数字线（模块丝印已确认正确时）
+
+- **电气**：模块 TX → **PD1（CAN1_TX）**，模块 RX → **PD0（CAN1_RX）**。
+- 若仍 `INAK=1`，优先怀疑 **开发板排针 PD0/PD1 与芯片脚反标**，可试 **只对调两根杜邦**（模块脚不动）。
+
+### J-Link 诊断
+
+```powershell
+.\workflow\scripts\can-jlink-monitor.ps1
+```
+
+`g_error_trap_code`：0 正常；2 Init；3 Filter；4 Start 失败。
 
 ---
 

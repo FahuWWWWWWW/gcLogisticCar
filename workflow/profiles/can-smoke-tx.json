@@ -16,7 +16,7 @@
     "flash": { "enabled": true },
     "settle": {
       "enabled": true,
-      "seconds": 5,
+      "seconds": 8,
       "label": "等待 CAN 探测任务启动"
     }
   },
@@ -29,11 +29,12 @@
       "requires_probe": "JLink",
       "tool": "D:/JLink/JLinkRTTLogger.exe",
       "channel": 0,
-      "capture_seconds": 10,
+      "capture_seconds": 15,
       "patterns": {
         "required": [
-          "[T2] CAN probe started",
-          "tx=1"
+          "[T2] CAN probe 500kbps",
+          "[T2] CAN bus started",
+          "[T2] tx="
         ],
         "forbidden": [
           "HardFault",

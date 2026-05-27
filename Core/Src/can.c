@@ -38,19 +38,22 @@ void MX_CAN1_Init(void)
 
   /* USER CODE END CAN1_Init 1 */
   hcan1.Instance = CAN1;
-  hcan1.Init.Prescaler = 6;
+  /* 与 RT_NANO_GC 一致：Prescaler=4, BS1=12, BS2=8 → 500kbps @ 42MHz CAN 时钟 */
+  hcan1.Init.Prescaler = 4;
   hcan1.Init.Mode = CAN_MODE_NORMAL;
   hcan1.Init.SyncJumpWidth = CAN_SJW_1TQ;
-  hcan1.Init.TimeSeg1 = CAN_BS1_6TQ;
-  hcan1.Init.TimeSeg2 = CAN_BS2_7TQ;
+  hcan1.Init.TimeSeg1 = CAN_BS1_12TQ;
+  hcan1.Init.TimeSeg2 = CAN_BS2_8TQ;
   hcan1.Init.TimeTriggeredMode = DISABLE;
   hcan1.Init.AutoBusOff = DISABLE;
   hcan1.Init.AutoWakeUp = DISABLE;
-  hcan1.Init.AutoRetransmission = ENABLE;
+  hcan1.Init.AutoRetransmission = DISABLE;
   hcan1.Init.ReceiveFifoLocked = DISABLE;
   hcan1.Init.TransmitFifoPriority = DISABLE;
   if (HAL_CAN_Init(&hcan1) != HAL_OK)
   {
+    extern volatile uint32_t g_error_trap_code;
+    g_error_trap_code = 2U;
     Error_Handler();
   }
   /* USER CODE BEGIN CAN1_Init 2 */
@@ -59,27 +62,30 @@ void MX_CAN1_Init(void)
   sFilterConfig.FilterBank = 0;
   sFilterConfig.FilterMode = CAN_FILTERMODE_IDMASK;
   sFilterConfig.FilterScale = CAN_FILTERSCALE_32BIT;
-  sFilterConfig.FilterIdHigh = 0x0000;     // 接收所有扩展ID
-  sFilterConfig.FilterIdLow = 0x0004;      // IDE=1 (扩展帧)
-  sFilterConfig.FilterMaskIdHigh = 0x0000; // 不屏蔽任何位
-  sFilterConfig.FilterMaskIdLow = 0x0004;  // 只检查IDE位
+  /* 掩码全 0：接收标准帧 + 扩展帧（Emm 为扩展帧） */
+  sFilterConfig.FilterIdHigh = 0x0000;
+  sFilterConfig.FilterIdLow = 0x0000;
+  sFilterConfig.FilterMaskIdHigh = 0x0000;
+  sFilterConfig.FilterMaskIdLow = 0x0000;
   sFilterConfig.FilterFIFOAssignment = CAN_RX_FIFO0;
   sFilterConfig.FilterActivation = ENABLE;
   sFilterConfig.SlaveStartFilterBank = 14;
 
   if (HAL_CAN_ConfigFilter(&hcan1, &sFilterConfig) != HAL_OK)
   {
+    extern volatile uint32_t g_error_trap_code;
+    g_error_trap_code = 3U;
     Error_Handler();
   }
 
   if (HAL_CAN_Start(&hcan1) != HAL_OK)
   {
-    Error_Handler();
+    extern volatile uint32_t g_error_trap_code;
+    g_error_trap_code = 4U;
   }
-
-  if (HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK)
+  else
   {
-    Error_Handler();
+    (void)HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING);
   }
   /* USER CODE END CAN1_Init 2 */
 

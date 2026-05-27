@@ -50,7 +50,8 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-
+/** 调试 Error_Handler 时看此值：1=时钟 2=CAN_Init 3=CAN_Filter */
+volatile uint32_t g_error_trap_code;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -156,6 +157,7 @@ void SystemClock_Config(void)
   RCC_OscInitStruct.PLL.PLLQ = 7;
   if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
   {
+    g_error_trap_code = 1U;
     Error_Handler();
   }
 
@@ -170,6 +172,7 @@ void SystemClock_Config(void)
 
   if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_5) != HAL_OK)
   {
+    g_error_trap_code = 1U;
     Error_Handler();
   }
 }
