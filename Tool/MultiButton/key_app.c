@@ -15,9 +15,15 @@
 
 #include "SEGGER_RTT.h"
 #include "app_timer.h"
+#include "bsp_imu.h"
 #include "main.h"
 #include "multi_button.h"
 #include "rtt_channel.h"
+
+#ifndef sky_key_Pin
+#define sky_key_Pin       KEY_USR_Pin
+#define sky_key_GPIO_Port KEY_USR_GPIO_Port
+#endif
 
 #define SKY_KEY_ACTIVE_LEVEL 1U
 
@@ -57,8 +63,9 @@ static void KeyApp_OnLongPressStart(Button *btn, void *user_data)
 {
     (void)btn;
     (void)user_data;
+    BSP_IMU_RequestSoftwareZero();
     (void)AppTimer_SetHeartbeatPeriod(300U);
-    RTT_LogString(RTT_TERM_EVENT, "[KEY] long press -> heartbeat 300ms\r\n");
+    RTT_LogString(RTT_TERM_EVENT, "[KEY] long press -> IMU sw-zero\r\n");
 }
 
 static void KeyApp_OnLongPressHold(Button *btn, void *user_data)

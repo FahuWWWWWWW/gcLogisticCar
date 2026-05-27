@@ -15,7 +15,7 @@
 | **回调集成** | `USB_DEVICE/App/usbd_cdc_if.c`   | ✅   | CDC 回调修改（RX/TX/连接状态）         |
 | **任务定义** | `Core/Src/freertos.c`            | ✅   | USB CDC TX/RX 任务 + 初始化            |
 | **构建配置** | `CMakeLists.txt`                 | ✅   | 新增 usb_cdc_interface.c 源文件        |
-| **文档**     | `SKILL/USB_Integration_Guide.md` | ✅   | 完整集成指南                           |
+| **文档**     | `docs/usb-reference/USB_Integration_Guide.md` | ✅   | 完整集成指南                           |
 
 ---
 
@@ -281,8 +281,8 @@ USB_CDC_Printf("T8: Battery %d%%\r\n", battery);
 
 ## 📚 相关文档
 
-- **SKILL/USB_CDC_guidence_FreeRTOS.md** - FreeRTOS USB 完整教程
-- **SKILL/USB_Integration_Guide.md** - 集成指南（详细）
+- **docs/usb-reference/USB_CDC_guidence_FreeRTOS.md** - FreeRTOS USB 完整教程
+- **docs/usb-reference/USB_Integration_Guide.md** - 集成指南（详细）
 - **workflow/DEVELOPMENT_WORKFLOW.md** - 开发工作流程
 - **FreeRTOS 官方** - https://www.freertos.org/
 

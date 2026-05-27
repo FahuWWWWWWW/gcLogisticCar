@@ -166,10 +166,10 @@ Middleware → NVIC Configuration
 ## 下一步
 
 ✅ 快速验证 USB 工作  
-→ 读 `SKILL/USB_Integration_Guide.md` 了解完整细节  
+→ 读 `docs/usb-reference/USB_Integration_Guide.md` 了解完整细节  
 → 修改 `vUSB_CDC_RxTask()` 实现自己的命令解析  
 → 在 T5_Comm 任务中接入树莓派协议
 
 ---
 
-**有问题？** 查看 `SKILL/USB_Verification_Checklist.md` 的故障排查章节
+**有问题？** 查看 `docs/usb-reference/USB_Verification_Checklist.md` 的故障排查章节

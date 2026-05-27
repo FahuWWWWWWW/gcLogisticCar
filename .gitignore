@@ -25,6 +25,15 @@ out/
 
 # --- 联调与自动化日志（可本地再生）---
 Logkeeper/
+workflow/calib/imu_calib_*.json
+
+# --- IMU 标定产物（本地生成，保留 .example）---
+BSP/imu_calib_apply.h
+
+# --- 仓库根目录临时脚本（勿提交）---
+/flash_pyocd.py
+/test_echo.py
+/test_usb_direct.py
 
 # --- embeddedskills / 本地工具状态 ---
 .embeddedskills/

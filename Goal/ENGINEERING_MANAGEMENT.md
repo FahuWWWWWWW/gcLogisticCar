@@ -46,10 +46,10 @@
 
 | ID | 任务 | 负责人建议 | 完成定义 |
 |----|------|------------|----------|
-| S1-0 | `can.c` Start/Filter + BSP `can/`/`emm_v5/` + T4 低速试转 | 底盘 | 0x01–0x04 使能后四轮转 5s（见 PROGRESS §5 ①–③） |
-| S1-1 | HWT101CT @ **USART2** 已接线 → T1 DMA+0x55/0x53+入队 | 底盘 | RTT 连续 yaw ~100Hz |
-| S1-2 | CAN 轮速 + T2 入 `Queue_EncoderData` | 底盘 | 四轮速度非零（手推车轮） |
-| S1-3 | T3 移植 `05-simple-fk` 最小 FK | 底盘 | 静态积分无 NaN |
+| S1-0 | CAN Start/Filter + `bsp_can`/`X_V2` + **实机 can-smoke** | 底盘 | ✅ 代码就绪；**待 B4 实机** tx/rx；T4 试转仍待做 |
+| S1-1 | HWT101 → T1 + 软件零点 + `imu-smoke` | 底盘 | ✅ RTT yaw/gz；KEY_USR 1s 可重做零点 |
+| S1-2 | CAN 轮速 + T2 入 `Queue_EncoderData` | 底盘 | 🔴 当前 T2 仅读 S_VBUS 探测 |
+| S1-3 | T3 FK + 接轮速 | 底盘 | 🟡 T3 100Hz IMU 积分已有；轮速=0 |
 | S1-4 | MR 规范：每个 PR 附 validate 命令 | 队长 | 团队已读 `TEAM_DEVELOPMENT_GUIDE` §0 |
 
 **周末验收**：手推小车 1m，RTT 打印 X/Y/θ 单调变化（误差暂不考核）。

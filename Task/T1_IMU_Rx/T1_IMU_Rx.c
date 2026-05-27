@@ -7,6 +7,7 @@
 #include "bsp_imu.h"
 #include "task_queues.h"
 #include "rtt_channel.h"
+#include "main.h"
 #include "cmsis_os.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -14,6 +15,11 @@
 #ifndef T1_IMU_QUEUE_EVERY_N
 #define T1_IMU_QUEUE_EVERY_N  10U
 #endif
+
+/** KEY_USR 按下为高（与 key_app SKY_KEY_ACTIVE_LEVEL 一致） */
+#define T1_KEY_USR_ACTIVE   GPIO_PIN_SET
+/** 长按约 1s 触发软件零点 */
+#define T1_KEY_ZERO_HOLD_MS 1000U
 
 extern osMessageQueueId_t Queue_IMURawDataHandle;
 
@@ -44,6 +50,9 @@ void T1_IMU_Rx_Task(void *argument)
   uint32_t last_sample_seq = 0U;
   uint32_t log_tick = 0U;
   uint32_t queue_fail = 0U;
+  uint32_t key_hold_ms = 0U;
+  uint8_t key_zero_armed = 1U;
+  IMU_SwZeroState_t sw_zero_logged = IMU_SW_ZERO_IDLE;
 
   osDelay(200);
 
@@ -69,8 +78,15 @@ void T1_IMU_Rx_Task(void *argument)
   RTT_LOG_T1("[T1] IMU module yaw zero saved\n");
 #endif
 
-#if BSP_IMU_ZERO_YAW_AT_BOOT || BSP_IMU_ZERO_GYRO_AT_BOOT
-  RTT_LOG_T1("[T1] IMU boot zero: yaw=%d gyro=%d samples=%u\n",
+#if BSP_IMU_ZERO_AUTO_ON_BOOT
+  BSP_IMU_RequestSoftwareZero();
+  RTT_LOG_T1("[T1] IMU sw-zero: auto still=%d yaw=%d gyro=%d n=%u (KEY_USR 1s=redo)\n",
+             BSP_IMU_ZERO_REQUIRE_STILL ? 1 : 0,
+             BSP_IMU_ZERO_YAW_AT_BOOT ? 1 : 0,
+             BSP_IMU_ZERO_GYRO_AT_BOOT ? 1 : 0,
+             (unsigned)BSP_IMU_BOOT_ZERO_SAMPLES);
+#else
+  RTT_LOG_T1("[T1] IMU sw-zero: manual KEY_USR 1s (yaw=%d gyro=%d n=%u)\n",
              BSP_IMU_ZERO_YAW_AT_BOOT ? 1 : 0,
              BSP_IMU_ZERO_GYRO_AT_BOOT ? 1 : 0,
              (unsigned)BSP_IMU_BOOT_ZERO_SAMPLES);
@@ -94,6 +110,33 @@ void T1_IMU_Rx_Task(void *argument)
     (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(10));
 
     BSP_IMU_ProcessTask();
+    BSP_IMU_ProcessSoftwareZero();
+
+    if (HAL_GPIO_ReadPin(KEY_USR_GPIO_Port, KEY_USR_Pin) == T1_KEY_USR_ACTIVE)
+    {
+      key_hold_ms += 10U;
+      if ((key_hold_ms >= T1_KEY_ZERO_HOLD_MS) && (key_zero_armed != 0U))
+      {
+        key_zero_armed = 0U;
+        BSP_IMU_RequestSoftwareZero();
+        RTT_LOG_T1("[T1] IMU sw-zero: KEY_USR long press\n");
+      }
+    }
+    else
+    {
+      key_hold_ms = 0U;
+      key_zero_armed = 1U;
+    }
+
+    {
+      IMU_SwZeroState_t sz = BSP_IMU_GetSoftwareZeroState();
+      if (sz != sw_zero_logged)
+      {
+        sw_zero_logged = sz;
+        RTT_LOG_T1("[T1] IMU sw-zero state=%d (0=idle 1=wait 2=collect 3=done 4=fail)\n",
+                   (int)sz);
+      }
+    }
 
     uint32_t seq = BSP_IMU_GetSampleSeq();
     if ((seq != last_sample_seq) && ((seq % T1_IMU_QUEUE_EVERY_N) == 0U) && BSP_IMU_IsValid())

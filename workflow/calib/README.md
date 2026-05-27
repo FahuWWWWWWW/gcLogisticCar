@@ -43,5 +43,5 @@ cd gcLogisticCar
 |------|------|
 | `BSP/imu_calib_apply.h` | 自动生成（可提交到 git） |
 | `BSP/imu_calib_apply.h.example` | 格式示例 |
-| `workflow/calib/imu_calib_*.json` | 每次标定 JSON 记录 |
+| `workflow/calib/imu_calib_*.json` | 每次标定 JSON 记录（**已 .gitignore，勿提交**） |
 | `Logkeeper/rtt-gyro-calib-*.log` | RTT 原始日志 |

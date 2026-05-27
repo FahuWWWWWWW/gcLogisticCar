@@ -406,8 +406,8 @@ void StartT8DisplayTask(void *argument) {
 
 ## 🔗 相关文档
 
-- **SKILL/USB_CDC_guidence_FreeRTOS.md** - FreeRTOS USB 完整教程
-- **SKILL/USB_CDC_guidence_Bare.md** - 裸机 USB 实现（参考）
+- **docs/usb-reference/USB_CDC_guidence_FreeRTOS.md** - FreeRTOS USB 完整教程
+- **docs/usb-reference/USB_CDC_guidence_Bare.md** - 裸机 USB 实现（参考）
 - **workflow/DEVELOPMENT_WORKFLOW.md** - 开发工作流程
 - **FreeRTOS 官网** - https://www.freertos.org/ (Stream Buffer API)
 

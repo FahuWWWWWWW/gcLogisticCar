@@ -48,19 +48,35 @@
 #define BSP_IMU_APPLY_MODULE_CONFIG_AT_BOOT  0
 #endif
 
-/** 1：Init 时静止采集多帧角度求平均作为 g_yaw_offset（推荐） */
+/** 1：软件零点时采集航向角平均作为 g_yaw_offset */
 #ifndef BSP_IMU_ZERO_YAW_AT_BOOT
 #define BSP_IMU_ZERO_YAW_AT_BOOT  1
 #endif
 
-/** 1：Init 时静止采集多帧 0x52 角速度求平均作为 g_gyro_z_offset（仅减偏置，与航向零点无关） */
+/** 1：软件零点时采集角速度平均作为 g_gyro_z_offset */
 #ifndef BSP_IMU_ZERO_GYRO_AT_BOOT
 #define BSP_IMU_ZERO_GYRO_AT_BOOT  1
 #endif
 
-/** 上电软件零点采样帧数（模块须已输出 0x52+0x53，上电后约 2s 内保持静止） */
+/** 软件零点采样帧数（须先静止再采，见 BSP_IMU_ZERO_REQUIRE_STILL） */
 #ifndef BSP_IMU_BOOT_ZERO_SAMPLES
 #define BSP_IMU_BOOT_ZERO_SAMPLES  20U
+#endif
+
+/**
+ * 1：T1 在链路就绪后自动发起软件零点（不阻塞 Init，先判静止再采 20 帧）
+ * 0：仅 KEY_USR 长按或调用 BSP_IMU_RequestSoftwareZero() 时零点
+ */
+#ifndef BSP_IMU_ZERO_AUTO_ON_BOOT
+#define BSP_IMU_ZERO_AUTO_ON_BOOT  1
+#endif
+
+/**
+ * 1：采 20 帧前须连续检测到静止（航向帧间变化、角速度帧间变化均小于阈值）；
+ * 0：立即开始累加采样
+ */
+#ifndef BSP_IMU_ZERO_REQUIRE_STILL
+#define BSP_IMU_ZERO_REQUIRE_STILL  1
 #endif
 
 /** 1：每次上电写模块 0x76 零点（耗 Flash，一般关闭） */
@@ -130,6 +146,16 @@ typedef enum
   IMU_CALIB_DONE
 } IMU_CalibState_t;
 
+/** 软件零点（静止判定 + 多帧平均，可由 KEY_USR 长按触发） */
+typedef enum
+{
+  IMU_SW_ZERO_IDLE = 0,
+  IMU_SW_ZERO_WAIT_STILL,
+  IMU_SW_ZERO_COLLECTING,
+  IMU_SW_ZERO_DONE,
+  IMU_SW_ZERO_FAILED
+} IMU_SwZeroState_t;
+
 bool BSP_IMU_Init(void);
 void BSP_IMU_SetNotifyTask(void *task_handle);
 void BSP_IMU_ProcessTask(void);
@@ -149,6 +175,12 @@ void BSP_IMU_ZeroYaw(void);
 void BSP_IMU_StartCalibration(void);
 IMU_CalibState_t BSP_IMU_GetCalibState(void);
 void BSP_IMU_ResetYaw(void);
+
+/** 请求航向/陀螺软件零点（静止后采 BSP_IMU_BOOT_ZERO_SAMPLES 帧）；进行中可忽略重复请求 */
+void BSP_IMU_RequestSoftwareZero(void);
+IMU_SwZeroState_t BSP_IMU_GetSoftwareZeroState(void);
+/** 超时检测，建议在 T1 主循环周期调用 */
+void BSP_IMU_ProcessSoftwareZero(void);
 
 void BSP_IMU_GetStats(BSP_IMU_Stats_t *stats);
 uint32_t BSP_IMU_GetQueuePutCount(void);

@@ -9,6 +9,7 @@
 #include "usart.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include <math.h>
 #include <string.h>
 
 #if defined(__has_include)
@@ -38,10 +39,14 @@
 #define ANGLE_SCALE    180.0f
 #define GYRO_DPS_SCALE 2000.0f
 
-#define CALIB_SAMPLE_COUNT  BSP_IMU_BOOT_ZERO_SAMPLES
-#define IMU_FRAME_WAIT_MS   800U
-#define IMU_BOOT_ZERO_MS    3000U
-#define IMU_STALE_MS        100U
+#define CALIB_SAMPLE_COUNT       BSP_IMU_BOOT_ZERO_SAMPLES
+#define IMU_FRAME_WAIT_MS        800U
+#define IMU_SW_ZERO_TIMEOUT_MS   60000U
+#define IMU_STALE_MS             100U
+#define SW_ZERO_STILL_GYRO_DDPS  1.0f
+#define SW_ZERO_STILL_GYRO_N     25U
+#define SW_ZERO_STILL_YAW_DEG    0.5f
+#define SW_ZERO_STILL_YAW_N      15U
 
 #define HWT101_CFG_FRAME_LEN  5U
 #define HWT101_CFG_UNLOCK_MS  10U
@@ -81,11 +86,19 @@ static IMU_CalibState_t g_calib_state = IMU_CALIB_IDLE;
 static uint8_t g_calib_counter;
 static float g_calib_yaw_sum;
 
-static uint8_t g_boot_zero_pending;
-static uint8_t g_boot_yaw_n;
-static uint8_t g_boot_gyro_n;
-static float g_boot_yaw_sum;
-static float g_boot_gyro_sum;
+static IMU_SwZeroState_t g_sw_zero_state = IMU_SW_ZERO_IDLE;
+static uint32_t g_sw_zero_t0;
+static uint8_t g_sw_zero_yaw_n;
+static uint8_t g_sw_zero_gyro_n;
+static float g_sw_zero_yaw_sum;
+static float g_sw_zero_gyro_sum;
+static uint8_t g_sw_zero_still_gyro_n;
+static uint8_t g_sw_zero_still_yaw_n;
+static float g_sw_zero_last_yaw_deg;
+static uint8_t g_sw_zero_have_yaw;
+static float g_sw_zero_last_gyro_dps;
+static uint8_t g_sw_zero_have_gyro;
+static int16_t g_sw_zero_last_gz_raw;
 
 static uint8_t g_frame[IMU_FRAME_LEN];
 static uint8_t g_frame_idx;
@@ -148,7 +161,8 @@ static void imu_dbg_refresh(void)
   g_bsp_imu_dbg.angle_frames = g_stats.angle_frames;
   g_bsp_imu_dbg.gyro_frames = g_stats.gyro_frames;
   g_bsp_imu_dbg.checksum_errors = g_stats.checksum_errors;
-  g_bsp_imu_dbg.boot_zero_done = (g_boot_zero_pending == 0U) ? 1U : 0U;
+  g_bsp_imu_dbg.boot_zero_done =
+      (g_sw_zero_state == IMU_SW_ZERO_DONE) ? 1U : 0U;
   g_bsp_imu_dbg.angle_ok = g_imu_work.angle_ok ? 1U : 0U;
   g_bsp_imu_dbg.gyro_ok = g_imu_work.gyro_ok ? 1U : 0U;
 }
@@ -162,10 +176,63 @@ static void imu_yaw_zero_apply_to_work(void)
   g_imu_work.yaw_deg_cont = 0.0f;
 }
 
-static void imu_boot_zero_try_finish(void)
+static void imu_gyro_zero_apply_to_work(int16_t gz_raw)
 {
-  bool yaw_done = !BSP_IMU_ZERO_YAW_AT_BOOT || (g_boot_yaw_n >= CALIB_SAMPLE_COUNT);
-  bool gyro_done = !BSP_IMU_ZERO_GYRO_AT_BOOT || (g_boot_gyro_n >= CALIB_SAMPLE_COUNT);
+  g_sw_zero_last_gz_raw = gz_raw;
+  g_imu_work.gyro_z_dps =
+      (int16_to_gyro_dps(gz_raw) - g_gyro_z_offset) * g_gyro_scale;
+  g_imu_work.gyro_ok = true;
+  g_imu_work.gyro_time_ms = HAL_GetTick();
+}
+
+/** 采集中用已累加样本的滑动平均作临时偏置，使 gz 逐步趋近 0 */
+static float imu_sw_zero_gyro_offset_effective(void)
+{
+  if ((g_sw_zero_state == IMU_SW_ZERO_COLLECTING) && BSP_IMU_ZERO_GYRO_AT_BOOT
+      && (g_sw_zero_gyro_n > 0U))
+  {
+    return g_sw_zero_gyro_sum / (float)g_sw_zero_gyro_n;
+  }
+  return g_gyro_z_offset;
+}
+
+static void imu_sw_zero_reset_samples(void)
+{
+  g_sw_zero_yaw_n = 0U;
+  g_sw_zero_gyro_n = 0U;
+  g_sw_zero_yaw_sum = 0.0f;
+  g_sw_zero_gyro_sum = 0.0f;
+}
+
+static void imu_sw_zero_reset_still(void)
+{
+  g_sw_zero_still_gyro_n = 0U;
+  g_sw_zero_still_yaw_n = 0U;
+  g_sw_zero_have_yaw = 0U;
+  g_sw_zero_have_gyro = 0U;
+}
+
+static bool imu_sw_zero_still_satisfied(void)
+{
+  bool gyro_ok = !BSP_IMU_ZERO_GYRO_AT_BOOT
+                 || (g_sw_zero_still_gyro_n >= SW_ZERO_STILL_GYRO_N);
+  bool yaw_ok = !BSP_IMU_ZERO_YAW_AT_BOOT
+                || (g_sw_zero_still_yaw_n >= SW_ZERO_STILL_YAW_N);
+  return gyro_ok && yaw_ok;
+}
+
+static void imu_sw_zero_begin_collect(void)
+{
+  g_sw_zero_state = IMU_SW_ZERO_COLLECTING;
+  imu_sw_zero_reset_samples();
+}
+
+static void imu_sw_zero_try_finish(void)
+{
+  bool yaw_done = !BSP_IMU_ZERO_YAW_AT_BOOT
+                  || (g_sw_zero_yaw_n >= CALIB_SAMPLE_COUNT);
+  bool gyro_done = !BSP_IMU_ZERO_GYRO_AT_BOOT
+                   || (g_sw_zero_gyro_n >= CALIB_SAMPLE_COUNT);
 
   if (!yaw_done || !gyro_done)
   {
@@ -173,78 +240,191 @@ static void imu_boot_zero_try_finish(void)
   }
 
 #if BSP_IMU_ZERO_YAW_AT_BOOT
-  g_yaw_offset = g_boot_yaw_sum / (float)CALIB_SAMPLE_COUNT;
+  g_yaw_offset = g_sw_zero_yaw_sum / (float)CALIB_SAMPLE_COUNT;
+  g_yaw_offset += IMU_HOST_YAW_OFFSET_DEG;
   imu_yaw_zero_apply_to_work();
+#else
+  g_yaw_offset = IMU_HOST_YAW_OFFSET_DEG;
 #endif
 
 #if BSP_IMU_ZERO_GYRO_AT_BOOT
-  g_gyro_z_offset = g_boot_gyro_sum / (float)CALIB_SAMPLE_COUNT;
-  g_imu_work.gyro_z_dps = 0.0f;
+  g_gyro_z_offset = g_sw_zero_gyro_sum / (float)CALIB_SAMPLE_COUNT;
+  g_gyro_z_offset += IMU_HOST_GYRO_OFFSET_DPS;
+  imu_gyro_zero_apply_to_work(g_sw_zero_last_gz_raw);
+#else
+  g_gyro_z_offset = IMU_HOST_GYRO_OFFSET_DPS;
 #endif
 
-  g_boot_zero_pending = 0U;
+  g_gyro_scale = IMU_HOST_GYRO_SCALE;
+
+  g_sw_zero_state = IMU_SW_ZERO_DONE;
   imu_snapshot_publish();
+  imu_dbg_refresh();
 }
 
-static void imu_boot_zero_on_angle(int16_t yaw_raw)
+static void imu_sw_zero_on_still_gyro(int16_t gz_raw)
 {
-  if ((g_boot_zero_pending == 0U) || !BSP_IMU_ZERO_YAW_AT_BOOT)
+  float dps = int16_to_gyro_dps(gz_raw);
+
+  g_sw_zero_last_gz_raw = gz_raw;
+
+  if (g_sw_zero_have_gyro != 0U)
+  {
+    float dg = dps - g_sw_zero_last_gyro_dps;
+    if (fabsf(dg) < SW_ZERO_STILL_GYRO_DDPS)
+    {
+      if (g_sw_zero_still_gyro_n < 255U)
+      {
+        g_sw_zero_still_gyro_n++;
+      }
+    }
+    else
+    {
+      g_sw_zero_still_gyro_n = 0U;
+    }
+  }
+
+  g_sw_zero_last_gyro_dps = dps;
+  g_sw_zero_have_gyro = 1U;
+
+  if (imu_sw_zero_still_satisfied())
+  {
+    imu_sw_zero_begin_collect();
+  }
+}
+
+static void imu_sw_zero_on_still_angle(int16_t yaw_raw)
+{
+  float yaw_deg = int16_to_angle_deg(yaw_raw);
+
+  if (g_sw_zero_have_yaw != 0U)
+  {
+    float dy = yaw_deg - g_sw_zero_last_yaw_deg;
+    if (dy > 180.0f)
+    {
+      dy -= 360.0f;
+    }
+    if (dy < -180.0f)
+    {
+      dy += 360.0f;
+    }
+    if (fabsf(dy) < SW_ZERO_STILL_YAW_DEG)
+    {
+      if (g_sw_zero_still_yaw_n < 255U)
+      {
+        g_sw_zero_still_yaw_n++;
+      }
+    }
+    else
+    {
+      g_sw_zero_still_yaw_n = 0U;
+    }
+  }
+
+  g_sw_zero_last_yaw_deg = yaw_deg;
+  g_sw_zero_have_yaw = 1U;
+
+  if (imu_sw_zero_still_satisfied())
+  {
+    imu_sw_zero_begin_collect();
+  }
+}
+
+static void imu_sw_zero_on_angle(int16_t yaw_raw)
+{
+  if (g_sw_zero_state == IMU_SW_ZERO_WAIT_STILL)
+  {
+    imu_sw_zero_on_still_angle(yaw_raw);
+    return;
+  }
+
+  if (g_sw_zero_state != IMU_SW_ZERO_COLLECTING || !BSP_IMU_ZERO_YAW_AT_BOOT)
   {
     return;
   }
-  if (g_boot_yaw_n >= CALIB_SAMPLE_COUNT)
+  if (g_sw_zero_yaw_n >= CALIB_SAMPLE_COUNT)
+  {
+    imu_sw_zero_try_finish();
+    return;
+  }
+
+  g_sw_zero_yaw_sum += int16_to_angle_deg(yaw_raw);
+  g_sw_zero_yaw_n++;
+  imu_sw_zero_try_finish();
+}
+
+static void imu_sw_zero_on_gyro(int16_t gz_raw)
+{
+  if (g_sw_zero_state == IMU_SW_ZERO_WAIT_STILL)
+  {
+    imu_sw_zero_on_still_gyro(gz_raw);
+    return;
+  }
+
+  if (g_sw_zero_state != IMU_SW_ZERO_COLLECTING || !BSP_IMU_ZERO_GYRO_AT_BOOT)
   {
     return;
   }
 
-  g_boot_yaw_sum += int16_to_angle_deg(yaw_raw);
-  g_boot_yaw_n++;
-  imu_boot_zero_try_finish();
-}
+  g_sw_zero_last_gz_raw = gz_raw;
 
-static void imu_boot_zero_on_gyro(int16_t gz_raw)
-{
-  if ((g_boot_zero_pending == 0U) || !BSP_IMU_ZERO_GYRO_AT_BOOT)
+  if (g_sw_zero_gyro_n >= CALIB_SAMPLE_COUNT)
   {
-    return;
-  }
-  if (g_boot_gyro_n >= CALIB_SAMPLE_COUNT)
-  {
+    imu_sw_zero_try_finish();
     return;
   }
 
-  g_boot_gyro_sum += int16_to_gyro_dps(gz_raw);
-  g_boot_gyro_n++;
-  imu_boot_zero_try_finish();
+  g_sw_zero_gyro_sum += int16_to_gyro_dps(gz_raw);
+  g_sw_zero_gyro_n++;
+  imu_sw_zero_try_finish();
 }
 
-static void imu_boot_zero_begin(void)
+void BSP_IMU_RequestSoftwareZero(void)
 {
-  g_boot_zero_pending = 1U;
-  g_boot_yaw_n = 0U;
-  g_boot_gyro_n = 0U;
-  g_boot_yaw_sum = 0.0f;
-  g_boot_gyro_sum = 0.0f;
-}
-
-static bool imu_run_boot_zero(uint32_t timeout_ms)
-{
-  uint32_t t0 = HAL_GetTick();
+  if ((g_sw_zero_state == IMU_SW_ZERO_WAIT_STILL)
+      || (g_sw_zero_state == IMU_SW_ZERO_COLLECTING))
+  {
+    return;
+  }
 
   if (!BSP_IMU_ZERO_YAW_AT_BOOT && !BSP_IMU_ZERO_GYRO_AT_BOOT)
   {
-    return true;
+    g_sw_zero_state = IMU_SW_ZERO_DONE;
+    imu_dbg_refresh();
+    return;
   }
 
-  imu_boot_zero_begin();
+  g_sw_zero_t0 = HAL_GetTick();
+  imu_sw_zero_reset_samples();
+  imu_sw_zero_reset_still();
 
-  while ((g_boot_zero_pending != 0U) && ((HAL_GetTick() - t0) < timeout_ms))
+#if BSP_IMU_ZERO_REQUIRE_STILL
+  g_sw_zero_state = IMU_SW_ZERO_WAIT_STILL;
+#else
+  g_sw_zero_state = IMU_SW_ZERO_COLLECTING;
+#endif
+
+  imu_dbg_refresh();
+}
+
+IMU_SwZeroState_t BSP_IMU_GetSoftwareZeroState(void)
+{
+  return g_sw_zero_state;
+}
+
+void BSP_IMU_ProcessSoftwareZero(void)
+{
+  if ((g_sw_zero_state != IMU_SW_ZERO_WAIT_STILL)
+      && (g_sw_zero_state != IMU_SW_ZERO_COLLECTING))
   {
-    imu_parse_stream();
-    BSP_DelayMs(5);
+    return;
   }
 
-  return (g_boot_zero_pending == 0U);
+  if ((HAL_GetTick() - g_sw_zero_t0) >= IMU_SW_ZERO_TIMEOUT_MS)
+  {
+    g_sw_zero_state = IMU_SW_ZERO_FAILED;
+    imu_dbg_refresh();
+  }
 }
 
 static void imu_snapshot_publish(void)
@@ -267,7 +447,7 @@ static void imu_on_angle_frame(const uint8_t *frame)
 {
   int16_t yaw_raw = imu_parse_yaw_raw(frame);
 
-  imu_boot_zero_on_angle(yaw_raw);
+  imu_sw_zero_on_angle(yaw_raw);
 
   float yaw = int16_to_angle_deg(yaw_raw) - g_yaw_offset;
 
@@ -329,10 +509,13 @@ static void imu_on_gyro_frame(const uint8_t *frame)
 {
   int16_t gz_raw = imu_parse_yaw_rate_raw(frame);
 
-  imu_boot_zero_on_gyro(gz_raw);
+  imu_sw_zero_on_gyro(gz_raw);
 
   g_stats.last_gz_raw = gz_raw;
-  g_imu_work.gyro_z_dps = (int16_to_gyro_dps(gz_raw) - g_gyro_z_offset) * g_gyro_scale;
+  {
+    float off = imu_sw_zero_gyro_offset_effective();
+    g_imu_work.gyro_z_dps = (int16_to_gyro_dps(gz_raw) - off) * g_gyro_scale;
+  }
   g_imu_work.gyro_ok = true;
   g_imu_work.gyro_time_ms = HAL_GetTick();
   g_stats.gyro_frames++;
@@ -487,7 +670,7 @@ bool BSP_IMU_Init(void)
   g_yaw_offset = 0.0f;
   g_gyro_z_offset = 0.0f;
   g_gyro_scale = IMU_HOST_GYRO_SCALE;
-  g_boot_zero_pending = 0U;
+  g_sw_zero_state = IMU_SW_ZERO_IDLE;
   g_yaw_deg_cont = 0.0f;
   g_yaw_wrapped_prev = 0.0f;
   g_yaw_cont_inited = 0U;
@@ -510,14 +693,14 @@ bool BSP_IMU_Init(void)
     return false;
   }
 
-  if (!imu_run_boot_zero(IMU_BOOT_ZERO_MS))
+  if (!BSP_IMU_ZERO_YAW_AT_BOOT)
   {
-    (void)HAL_UART_AbortReceive(&huart2);
-    return false;
+    g_yaw_offset = IMU_HOST_YAW_OFFSET_DEG;
   }
-
-  g_yaw_offset += IMU_HOST_YAW_OFFSET_DEG;
-  g_gyro_z_offset += IMU_HOST_GYRO_OFFSET_DPS;
+  if (!BSP_IMU_ZERO_GYRO_AT_BOOT)
+  {
+    g_gyro_z_offset = IMU_HOST_GYRO_OFFSET_DPS;
+  }
   g_gyro_scale = IMU_HOST_GYRO_SCALE;
   imu_dbg_refresh();
 
