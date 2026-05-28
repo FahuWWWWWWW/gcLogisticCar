@@ -1,63 +1,79 @@
 /**
  * @file    T4_Chassis_Ctrl.c
- * @brief   T4_Chassis_Ctrl 任务实现
- * @note    使用 X_V2 协议控制 4 轮麦克纳姆底盘
- * @warning [已集成未验证] 已添加 X_V2 底盘控制示例，尚未硬件测试
+ * @brief   T4_Chassis_Ctrl 任务实现（Emm 固件 + MMCL）
  */
 
 #include "T4_Chassis_Ctrl.h"
-#include "X_V2.h" // X_V2 步进电机驱动协议
+#include "emm_api_test.h"
+#include "bsp_zdt_motor.h"
 #include "rtt_channel.h"
 #include "cmsis_os.h"
 
-/* 电机地址定义（根据实际硬件配置） */
-#define MOTOR_FL 0x01 // 左前轮
-#define MOTOR_FR 0x02 // 右前轮
-#define MOTOR_RL 0x03 // 左后轮
-#define MOTOR_RR 0x04 // 右后轮
+#define MOTOR_FL 0x01U
+#define MOTOR_FR 0x02U
+#define MOTOR_RL 0x03U
+#define MOTOR_RR 0x04U
 
-/* 运动参数 */
-#define MOTOR_ACC 2000 // 加速度 (RPM/s)
-#define MOTOR_DEC 2000 // 减速度 (RPM/s)
+#define MOTOR_ACC 50U /* Emm: uint8_t 加速度 0~255 */
 
-/**
- * @brief  底盘速度控制（使用 X_V2 协议）
- * @param  vx: X 方向速度 (RPM)
- * @param  vy: Y 方向速度 (RPM)
- * @param  wz: 旋转角速度 (RPM)
- * @note   使用 MMCL 批量命令实现 4 轮同步
- */
+static uint16_t t4_abs_rpm(float v)
+{
+  float a = (v >= 0.0f) ? v : -v;
+  uint32_t r = (uint32_t)(a + 0.5f);
+  if (r > 5000U)
+  {
+    r = 5000U;
+  }
+  return (uint16_t)r;
+}
+
 void Chassis_SetVelocity(float vx, float vy, float wz)
 {
-  // 麦克纳姆轮逆运动学（简化版，实际需要根据轮距调整）
   float v_fl = vx - vy - wz;
   float v_fr = vx + vy + wz;
   float v_rl = vx + vy - wz;
   float v_rr = vx - vy + wz;
 
-  // 使用 MMCL 批量命令（一次性发送所有电机指令）
-  X_V2_MMCL_Vel_Control(MOTOR_FL, (v_fl >= 0) ? 0 : 1, MOTOR_ACC, ABS(v_fl), false);
-  X_V2_MMCL_Vel_Control(MOTOR_FR, (v_fr >= 0) ? 0 : 1, MOTOR_ACC, ABS(v_fr), false);
-  X_V2_MMCL_Vel_Control(MOTOR_RL, (v_rl >= 0) ? 0 : 1, MOTOR_ACC, ABS(v_rl), false);
-  X_V2_MMCL_Vel_Control(MOTOR_RR, (v_rr >= 0) ? 0 : 1, MOTOR_ACC, ABS(v_rr), false);
-  X_V2_Multi_Motor_Cmd(0x00); // 触发批量发送
+  Emm_V5_MMCL_Vel_Control(MOTOR_FL, (v_fl >= 0.0f) ? 0U : 1U, t4_abs_rpm(v_fl), MOTOR_ACC, false);
+  Emm_V5_MMCL_Vel_Control(MOTOR_FR, (v_fr >= 0.0f) ? 0U : 1U, t4_abs_rpm(v_fr), MOTOR_ACC, false);
+  Emm_V5_MMCL_Vel_Control(MOTOR_RL, (v_rl >= 0.0f) ? 0U : 1U, t4_abs_rpm(v_rl), MOTOR_ACC, false);
+  Emm_V5_MMCL_Vel_Control(MOTOR_RR, (v_rr >= 0.0f) ? 0U : 1U, t4_abs_rpm(v_rr), MOTOR_ACC, false);
+  Emm_V5_Multi_Motor_Cmd(0x00U);
 }
 
-/**
- * @brief  底盘急停
- */
 void Chassis_EStop(void)
 {
-  X_V2_Stop_Now(MOTOR_FL, false);
-  X_V2_Stop_Now(MOTOR_FR, false);
-  X_V2_Stop_Now(MOTOR_RL, false);
-  X_V2_Stop_Now(MOTOR_RR, false);
+  Emm_V5_Stop_Now(MOTOR_FL, false);
+  Emm_V5_Stop_Now(MOTOR_FR, false);
+  Emm_V5_Stop_Now(MOTOR_RL, false);
+  Emm_V5_Stop_Now(MOTOR_RR, false);
 }
 
 void T4_Chassis_Ctrl_Task(void *argument)
 {
   (void)argument;
-  RTT_LOG_T4("[T4] Chassis idle (enable Chassis_SetVelocity test manually)\n");
+  RTT_LOG_T4("[T4] Chassis idle (Emm MMCL)\n");
+
+#if (T2_EMM_API_TEST_ON_BOOT != 0)
+  osDelay(1500);
+  while (g_emm_api_t2_read_done == 0U)
+  {
+    osDelay(20);
+  }
+  RTT_LOG_T4("[emm-api][T2] read done (waited) vbus=%u vel=%u pos=%.2f flag=0x%02X\n",
+             (unsigned)g_emm_api_report.last_vbus_mv,
+             (unsigned)g_emm_api_report.last_vel_rpm,
+             (double)g_emm_api_report.last_pos_deg,
+             (unsigned)g_emm_api_report.last_flag);
+  RTT_LOG_T4("[emm-api][T2] S_VEL rpm=%u\n", (unsigned)g_emm_api_report.last_vel_rpm);
+  RTT_LOG_T4("[emm-api][T2] S_CPOS deg=%.2f\n", (double)g_emm_api_report.last_pos_deg);
+  EmmApiTest_T4_RunControlSuite(EMM_API_TEST_MOTOR_ID);
+  RTT_LOG_T4("[emm-api] SUMMARY pass=0x%08lX fail=0x%08lX t2=%u t4=%u\n",
+             (unsigned long)g_emm_api_report.pass_mask,
+             (unsigned long)g_emm_api_report.fail_mask,
+             (unsigned)g_emm_api_t2_read_done,
+             (unsigned)g_emm_api_t4_ctrl_done);
+#endif
 
   for (;;)
   {

@@ -41,7 +41,8 @@
 | `boot-smoke` | 仅启动日志，无主机脚本 |
 | `imu-smoke` | IMU **链路**：`IMU ok`、`valid=1`、`rxB>0` |
 | `imu-rotate` | 调用 `imu-rotate-verify.ps1`（**角度**变化，约 90°） |
-| `can-smoke` | CAN **500k**：`tx>=1`，有电机时 `rx>=1` |
+| `can-smoke` | CAN **500k**：T2 轮询读速、`wheel0 valid=1` |
+| `can-motor-drive` | T2 上电自测 `En/Vel/Stop`（需 `T2_AUTO_SELFTEST_ON_BOOT=1` 编译） |
 | `can-smoke-tx` | 仅 **CAN 发送**（无应答节点时用） |
 
 新增 Profile 前：在 `Hostcode/<模块>/VERIFICATION.md` 写好验证手段，见 `Hostcode/HOST_VERIFICATION_GUIDE.md`。

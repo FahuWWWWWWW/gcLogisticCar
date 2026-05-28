@@ -17,6 +17,16 @@ typedef struct
   uint32_t timestamp_ms;
 } IMU_QueueMsg_t;
 
+/** 编码器速度反馈（16×8 字节，T2 ISR/任务 → T2 主循环） */
+typedef struct
+{
+  uint8_t motor_id;
+  uint8_t direction;
+  uint16_t velocity_rpm;
+  uint32_t timestamp_ms;
+} EncoderData_t;
+
 extern osMessageQueueId_t Queue_IMURawDataHandle;
+extern osMessageQueueId_t Queue_EncoderDataHandle;
 
 #endif

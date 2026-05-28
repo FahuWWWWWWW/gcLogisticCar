@@ -49,14 +49,15 @@ set(GC_TASK_EXTRA_SOURCES
     Task/T5_Comm/pi_protocol/pi_protocol_dispatch.c
     Task/T3_Odometry/odom_state.c
     Task/T3_Odometry/chassis_odom.c
+    Task/T2_Encoder_Rx/emm_api_test.c
 )
 
 list(APPEND GC_TASK_INCLUDE_DIRS Task/T5_Comm/pi_protocol)
 
-# ---------- BSP 模块（P0：CAN + X_V2 步进电机驱动 + IMU + RingBuffer）----------
+# ---------- BSP 模块（P0：CAN + ZDT_Lib 步进电机 + IMU + RingBuffer）----------
 set(GC_BSP_SOURCES
     BSP/bsp_can.c
-    BSP/X_V2/X_V2.c
+    BSP/ZDT_Lib/bsp_Emm_Lib.c
     BSP/bsp_ringbuffer.c
     BSP/bsp_imu.c
     BSP/bsp_delay.c
@@ -65,7 +66,7 @@ set(GC_BSP_SOURCES
 
 set(GC_BSP_INCLUDE_DIRS
     BSP
-    BSP/X_V2
+    BSP/ZDT_Lib
     Tool/RingBuffer/lwrb/src/include
     Tool/RingBuffer/lwrb/src/include/lwrb
 )
@@ -86,7 +87,11 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${GC_BSP_INCLUDE_DIRS}
 )
 
+option(GC_EMM_API_TEST "上电运行 Emm API 矩阵（T2 读参 + T4 控制）" OFF)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE)
+if(GC_EMM_API_TEST)
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE T2_EMM_API_TEST_ON_BOOT=1)
+endif()
 
 list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
 

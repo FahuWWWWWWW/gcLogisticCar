@@ -2,7 +2,8 @@
 param(
     [ValidateSet('Debug', 'Release')]
     [string]$Preset = 'Debug',
-    [switch]$Clean
+    [switch]$Clean,
+    [switch]$EmmApiTest
 )
 
 # CMake/ninja 常把进度写到 stderr；Stop 会误判为失败
@@ -26,7 +27,12 @@ try {
         Remove-Item -Recurse -Force $presetDir
     }
 
-    & cmake --preset $Preset
+    if ($EmmApiTest) {
+        & cmake --preset $Preset -DGC_EMM_API_TEST=ON
+    }
+    else {
+        & cmake --preset $Preset
+    }
     if ((Get-BuildExitCode) -ne 0) {
         exit 1
     }

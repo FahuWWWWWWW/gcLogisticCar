@@ -1,8 +1,8 @@
 {
-  "_comment": "CAN1 500kbps：T2 周期读 0x01 S_VBUS；有电机时应 rx>0",
+  "_comment": "CAN1 500kbps：T2 周期读 0x01 S_VEL(0x35)；有电机时应 rx>0",
   "id": "can-smoke",
   "title": "CAN 总线冒烟",
-  "description": "MCU 发帧 tx>=1；接电机时 rx>=1。USB-CAN 分析仪应能看到 ExtID 0x00000100",
+  "description": "MCU 发帧 tx>=1；接电机时 rx>=1。T2 RTT Terminal5 打印 TX cmd/TX wire/RX wire",
   "version": 1,
 
   "target": {
@@ -16,7 +16,7 @@
     "flash": { "enabled": true },
     "settle": {
       "enabled": true,
-      "seconds": 5,
+      "seconds": 2,
       "label": "等待 CAN 探测任务启动"
     }
   },
@@ -31,16 +31,15 @@
       "requires_probe": "JLink",
       "tool": "D:/JLink/JLinkRTTLogger.exe",
       "channel": 0,
-      "capture_seconds": 12,
+      "capture_seconds": 18,
       "overlap_with_host_test": false,
       "patterns": {
         "required": [
-          "[T2] CAN probe 500kbps",
-          "[T9] Watchdog task started",
-          "[T2] tx="
+          "[T2] wheel0 rpm=",
+          "pos_v="
         ],
         "required_any": [
-          "rx=1"
+          "valid=1"
         ],
         "forbidden": [
           "HardFault",

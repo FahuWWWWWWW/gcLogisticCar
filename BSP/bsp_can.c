@@ -1,23 +1,83 @@
 /**
  * @file    bsp_can.c
- * @brief   CAN 总线驱动层（Emm_V5 / X_V2，500 kbps 扩展帧）
+ * @brief   CAN 总线驱动层（Emm / ZDT_Lib，500 kbps 扩展帧）
  */
 
 #include "bsp_can.h"
 #include "can.h"
 #include "main.h"
+#include "task_queues.h"
+#include "FreeRTOS.h"
+#include "queue.h"
 
 uint8_t Can_Tx_buf[8];
 uint8_t Can_Rx_buf[8];
 
 extern CAN_HandleTypeDef hcan1;
+extern osMessageQueueId_t Queue_EncoderDataHandle;
 
 __IO CAN_t can = {0};
 
 static BSP_CAN_Stats_t g_can_stats;
 static uint8_t g_can_bus_started;
 
+static BSP_CAN_WireFrame_t g_last_tx_wire;
+static BSP_CAN_WireFrame_t g_last_rx_wire;
+static BSP_CAN_LogicalCmd_t g_last_logical_cmd;
+static uint8_t g_last_snap_valid;
+
 volatile CAN_BusMonitor_t g_can_bus_monitor;
+
+static void bsp_can_store_wire_tx(void)
+{
+  g_last_tx_wire.ext_id = can.CAN_TxMsg.ExtId;
+  g_last_tx_wire.dlc = (uint8_t)can.CAN_TxMsg.DLC;
+  for (uint8_t i = 0U; i < 8U; i++)
+  {
+    g_last_tx_wire.data[i] = Can_Tx_buf[i];
+  }
+}
+
+static void bsp_can_store_wire_rx(void)
+{
+  g_last_rx_wire.ext_id = can.CAN_RxMsg.ExtId;
+  g_last_rx_wire.dlc = (uint8_t)can.CAN_RxMsg.DLC;
+  for (uint8_t i = 0U; i < 8U; i++)
+  {
+    g_last_rx_wire.data[i] = Can_Rx_buf[i];
+  }
+  g_last_snap_valid = 1U;
+}
+
+bool BSP_CAN_GetLastTxWire(BSP_CAN_WireFrame_t *out)
+{
+  if (out == NULL)
+  {
+    return false;
+  }
+  *out = g_last_tx_wire;
+  return true;
+}
+
+bool BSP_CAN_GetLastRxWire(BSP_CAN_WireFrame_t *out)
+{
+  if (out == NULL || g_last_snap_valid == 0U)
+  {
+    return false;
+  }
+  *out = g_last_rx_wire;
+  return true;
+}
+
+bool BSP_CAN_GetLastLogicalCmd(BSP_CAN_LogicalCmd_t *out)
+{
+  if (out == NULL || g_last_logical_cmd.len == 0U)
+  {
+    return false;
+  }
+  *out = g_last_logical_cmd;
+  return true;
+}
 
 void BSP_CAN_RefreshMonitor(void)
 {
@@ -206,7 +266,25 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
     g_can_stats.last_motor_id = (uint8_t)((can.CAN_RxMsg.ExtId >> 8) & 0xFFU);
     g_can_stats.last_dlc = can.CAN_RxMsg.DLC;
     g_can_stats.last_data0 = Can_Rx_buf[0];
+    bsp_can_store_wire_rx();
     can.rxFrameFlag = true;
+
+    if ((Can_Rx_buf[0] == 0x35U) && (can.CAN_RxMsg.DLC >= 4U))
+    {
+      uint8_t motor_id = (uint8_t)((can.CAN_RxMsg.ExtId >> 8) & 0xFFU);
+      if ((motor_id >= 0x01U) && (motor_id <= 0x04U) && (Queue_EncoderDataHandle != NULL))
+      {
+        EncoderData_t enc = {
+            .motor_id = motor_id,
+            .direction = Can_Rx_buf[1],
+            .velocity_rpm = (uint16_t)(((uint16_t)Can_Rx_buf[2] << 8) | Can_Rx_buf[3]),
+            .timestamp_ms = HAL_GetTick(),
+        };
+        BaseType_t woken = pdFALSE;
+        (void)xQueueSendFromISR((QueueHandle_t)Queue_EncoderDataHandle, &enc, &woken);
+        portYIELD_FROM_ISR(woken);
+      }
+    }
   }
 }
 
@@ -234,6 +312,12 @@ void can_SendCmd(__IO uint8_t *cmd, uint8_t len)
   uint8_t data_idx = 0U;
 
   can.rxFrameFlag = false;
+
+  g_last_logical_cmd.len = (len <= sizeof(g_last_logical_cmd.bytes)) ? len : sizeof(g_last_logical_cmd.bytes);
+  for (uint8_t k = 0U; k < g_last_logical_cmd.len; k++)
+  {
+    g_last_logical_cmd.bytes[k] = cmd[k];
+  }
 
   while (data_idx < data_len)
   {
@@ -273,6 +357,7 @@ void can_SendCmd(__IO uint8_t *cmd, uint8_t len)
     }
 
     g_can_stats.tx_ok++;
+    bsp_can_store_wire_tx();
 
     /* 仅等"刚提交那个邮箱"完成发送（最多 ~2ms@500k 一帧），
      * 不再死等三邮箱全清；超时直接返回，由 HAL TSR/ESR 反映状态。

@@ -4,6 +4,7 @@
  */
 
 #include "T3_Odometry.h"
+#include "T2_Encoder_Rx.h"
 #include "bsp_imu.h"
 #include "chassis_odom.h"
 #include "odom_state.h"
@@ -39,7 +40,7 @@ void T3_Odometry_Task(void *argument)
   ChassisOdom_Init(&odom, ODOM_L_HALF_M, ODOM_W_HALF_M, ODOM_WHEEL_R_M);
   ChassisOdom_SetDt(&odom, 1.0f / (float)T3_ODOM_HZ);
 
-  RTT_LOG_T3("[T3] Odometry %.0f Hz (IMU + FK, wheels pending T2)\n", (double)T3_ODOM_HZ);
+  RTT_LOG_T3("[T3] Odometry %.0f Hz (IMU + T2 wheels)\n", (double)T3_ODOM_HZ);
 
   osDelay(300);
 
@@ -48,6 +49,8 @@ void T3_Odometry_Task(void *argument)
     IMU_Data_t imu;
     OdomState_t snap;
     float v_wheel[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    (void)T2_GetWheelSpeedMps(v_wheel);
 
     if (BSP_IMU_GetPose(&imu))
     {

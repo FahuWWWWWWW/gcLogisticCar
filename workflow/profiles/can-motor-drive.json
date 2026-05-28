@@ -1,0 +1,61 @@
+{
+  "_comment": "T2 上电自测：En→30RPM×3s→停；需接 0x01 电机",
+  "id": "can-motor-drive",
+  "title": "CAN 电机驱动自测",
+  "description": "Emm En/Vel/Stop + S_VEL/S_CPOS；RTT 需 selftest PASS（需 T2_AUTO_SELFTEST_ON_BOOT=1）",
+  "version": 1,
+
+  "target": {
+    "elf": "build/{preset}/gcLogisticCar.elf",
+    "device": "STM32F407VE",
+    "jlink_speed": 4000
+  },
+
+  "pipeline": {
+    "build": { "enabled": true },
+    "flash": { "enabled": true },
+    "settle": {
+      "enabled": true,
+      "seconds": 0,
+      "label": "烧录后立即采 RTT（覆盖上电自测）"
+    }
+  },
+
+  "host_test": {
+    "enabled": false
+  },
+
+  "observability": {
+    "rtt": {
+      "enabled": true,
+      "requires_probe": "JLink",
+      "tool": "D:/JLink/JLinkRTTLogger.exe",
+      "channel": 0,
+      "capture_seconds": 20,
+      "overlap_with_host_test": false,
+      "patterns": {
+        "required": [
+          "[T2] selftest PASS",
+          "[T2] CAN bus started",
+          "peak_rpm=",
+          "pos_deg="
+        ],
+        "required_any": [
+          "saw_rpm>0=1"
+        ],
+        "forbidden": [
+          "HardFault",
+          "assert failed",
+          "selftest FAIL"
+        ],
+        "min_lines": 8
+      }
+    }
+  },
+
+  "debug_launch": {
+    "JLink": "gcLogisticCar: Debug (J-Link)",
+    "STLink": "gcLogisticCar: Debug (ST-Link)",
+    "DAPLink": "gcLogisticCar: Debug (DAPLink)"
+  }
+}

@@ -432,8 +432,11 @@ function Invoke-WorkflowVerification {
     } else {
         $phaseIdx++
         Write-WfPhase -Index $phaseIdx -Total $phaseTotal -Name '编译固件'
+        $emmApi = ($cfg.pipeline.build.emm_api_test -eq $true)
+        $buildArgs = @{ Preset = $Preset }
+        if ($emmApi) { $buildArgs['EmmApiTest'] = $true }
         $exit = Invoke-WfCommand -Label "cmake preset: $Preset" -Block {
-            & (Join-Path $scriptsRoot 'build.ps1') -Preset $Preset 2>&1 | Out-Host
+            & (Join-Path $scriptsRoot 'build.ps1') @buildArgs 2>&1 | Out-Host
         }
         $ok = ($exit -eq 0) -and (Test-Path -LiteralPath $p.ElfFull)
         Add-WfStep 'build' $ok "exit=$exit elf=$(Test-Path -LiteralPath $p.ElfFull)"

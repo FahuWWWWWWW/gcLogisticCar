@@ -1,0 +1,61 @@
+{
+  "_comment": "Emm Response=Both API 矩阵；编译需 -DGC_EMM_API_TEST=ON",
+  "id": "can-emm-api",
+  "title": "Emm API 矩阵（T2读参+T4控制）",
+  "description": "上电 T2 读状态/位置/转速等，T4 使能/速度/位置/MMCL/同步/回零；RTT Terminal 5",
+  "version": 1,
+
+  "target": {
+    "elf": "build/{preset}/gcLogisticCar.elf",
+    "device": "STM32F407VE",
+    "jlink_speed": 4000
+  },
+
+  "pipeline": {
+    "build": { "enabled": true, "emm_api_test": true },
+    "flash": { "enabled": true },
+    "settle": {
+      "enabled": true,
+      "seconds": 2,
+      "label": "等待 RTT 连接后再跑 API 套件（约 18s）"
+    }
+  },
+
+  "host_test": {
+    "enabled": false
+  },
+
+  "observability": {
+    "rtt": {
+      "enabled": true,
+      "requires_probe": "JLink",
+      "tool": "D:/JLink/JLinkRTTLogger.exe",
+      "channel": 0,
+      "capture_seconds": 25,
+      "overlap_with_host_test": false,
+      "patterns": {
+        "required": [
+          "[emm-api][T4] ctrl done",
+          "[emm-api] SUMMARY",
+          "[emm-api][T2] S_VEL",
+          "[emm-api][T2] S_CPOS",
+          "MMCL+Multi_Motor_Cmd"
+        ],
+        "required_any": [
+          "En verified then disabled"
+        ],
+        "forbidden": [
+          "HardFault",
+          "assert failed"
+        ],
+        "min_lines": 20
+      }
+    }
+  },
+
+  "debug_launch": {
+    "JLink": "gcLogisticCar: Debug (J-Link)",
+    "STLink": "gcLogisticCar: Debug (ST-Link)",
+    "DAPLink": "gcLogisticCar: Debug (DAPLink)"
+  }
+}

@@ -28,6 +28,25 @@ typedef struct
   uint8_t last_data0;
 } BSP_CAN_Stats_t;
 
+/** 最近一次 CAN 线上帧（T2 RTT 跟踪用） */
+typedef struct
+{
+  uint32_t ext_id;
+  uint8_t dlc;
+  uint8_t data[8];
+} BSP_CAN_WireFrame_t;
+
+/** 最近一次经 can_SendCmd 发送的逻辑命令字节 */
+typedef struct
+{
+  uint8_t len;
+  uint8_t bytes[16];
+} BSP_CAN_LogicalCmd_t;
+
+bool BSP_CAN_GetLastTxWire(BSP_CAN_WireFrame_t *out);
+bool BSP_CAN_GetLastRxWire(BSP_CAN_WireFrame_t *out);
+bool BSP_CAN_GetLastLogicalCmd(BSP_CAN_LogicalCmd_t *out);
+
 void can_SendCmd(__IO uint8_t *cmd, uint8_t len);
 
 /** 离开 Init 并开 RX 中断；可重复调用，已启动则直接返回 true */
