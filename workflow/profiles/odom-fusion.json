@@ -31,7 +31,7 @@
             "requires_probe": "JLink",
             "tool": "D:/JLink/JLinkRTTLogger.exe",
             "channel": 0,
-            "capture_seconds": 15,
+            "capture_seconds": 300,
             "overlap_with_host_test": false,
             "patterns": {
                 "required": ["[T3]", "θ=", "slip=", "fault="],
