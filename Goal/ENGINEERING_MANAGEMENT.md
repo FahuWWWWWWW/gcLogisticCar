@@ -1,6 +1,6 @@
 # 工程管理建议（实时）
 
-> **分析日期**：2026-05-26  
+> **分析日期**：2026-05-29  
 > **配套进度**：[PROJECT_PROGRESS.md](PROJECT_PROGRESS.md)  
 > **适用对象**：队长、STM32、Pi 视觉、机械、集成  
 
@@ -19,7 +19,7 @@
 | 机会 | 偏摆臂战术（Plan 03/06）可缩短 5s——机械到位后 T6 要跟得上 |
 
 **一句话目标（未来 3 周）**：  
-> 先 **CAN 让底盘四轮转起来**（BSP P0），再让 Pi 通过 USB **看到位姿（EVT_POSE）** 并 **发 MOV**，闭合误差进 Plan Phase0 指标。
+> 台架 Emm API 已通；下一步 **四轮 MMCL 试转 + 1×1m 闭合**，并让 Pi 通过 USB **收 EVT_POSE / 发 MOV 真执行**。
 
 **执行器分工（已确认）**：见 [PROJECT_PROGRESS.md §3.5](PROJECT_PROGRESS.md#35-执行器与-bsp硬件已确认2026-05-26) / [BSP/README.md](../BSP/README.md) §0。
 
@@ -46,10 +46,11 @@
 
 | ID | 任务 | 负责人建议 | 完成定义 |
 |----|------|------------|----------|
-| S1-0 | CAN Start/Filter + `bsp_can`/`X_V2` + **实机 can-smoke** | 底盘 | ✅ 代码就绪；**待 B4 实机** tx/rx；T4 试转仍待做 |
-| S1-1 | HWT101 → T1 + 软件零点 + `imu-smoke` | 底盘 | ✅ RTT yaw/gz；KEY_USR 1s 可重做零点 |
-| S1-2 | CAN 轮速 + T2 入 `Queue_EncoderData` | 底盘 | 🔴 当前 T2 仅读 S_VBUS 探测 |
-| S1-3 | T3 FK + 接轮速 | 底盘 | 🟡 T3 100Hz IMU 积分已有；轮速=0 |
+| S1-0 | CAN + `ZDT_Lib` + **can-smoke / can-emm-api** | 底盘 | ✅ 台架 0x01；四轮整车待 S1-0b |
+| S1-0b | 四轮接线 + `can-motor-drive` | 底盘 | 🔴 `T2_BENCH_SINGLE_MOTOR=0` |
+| S1-1 | HWT101 → T1 + 软件零点 + `imu-smoke` | 底盘 | ✅ |
+| S1-2 | T2 `S_VEL` + `Queue_EncoderData` | 底盘 | ✅ |
+| S1-3 | T3 FK + 接轮速 | 底盘 | ✅；闭合属 S2-1 |
 | S1-4 | MR 规范：每个 PR 附 validate 命令 | 队长 | 团队已读 `TEAM_DEVELOPMENT_GUIDE` §0 |
 
 **周末验收**：手推小车 1m，RTT 打印 X/Y/θ 单调变化（误差暂不考核）。

@@ -1,6 +1,6 @@
 # 项目进度报告（Plan 对比实施）
 
-> **分析日期**：2026-05-26（IMU 链路与 T3 骨架已验收；CAN 探测帧已进 T2；软件零点已改「静止判定 + KEY_USR」）  
+> **分析日期**：2026-05-29（Emm/ZDT 电机栈已落地；T2 轮速/位置轮询 + T3 接轮速；`can-emm-api` Workflow PASS；台架电机 0x01）  
 > **对比基准**：`Plan/` 国特攻关方案（docs/00–05 + 阶段时间线 W1–W10+）  
 > **实施基准**：`Task/`、`Hostcode/`、`workflow/`、CubeMX/HAL 工程  
 
@@ -13,13 +13,13 @@
 | 方案文档 | ✅ 完整（00–05 + 战术/标定） | 同仓 `Plan/` | 文档领先代码约 **1–2 个 Phase** |
 | STM32 工程骨架 | 计划中的模块清单 | ✅ CubeMX + CMake + 9 Task 占位 | **壳已搭好** |
 | 通讯链路 | USB-CDC + 全命令表 | ✅ 传输/会话稳定（6/6、DTR/LED）；❌ 未驱动执行 | **传输层 ~55%，命令执行 ~10%** |
-| 底盘/里程计 | 00 文档 + Phase0 闭合 ≤5cm | 🟡 T1 IMU + T3 FK 骨架；T2 CAN 探测；**无轮速/闭合** | **IMU 通路已通，CAN 轮速未入 T3** |
+| 底盘/里程计 | 00 文档 + Phase0 闭合 ≤5cm | 🟡 T1 IMU + T2 **S_VEL/S_CPOS** + T3 FK **已接轮速**；**无互补滤波/闭合** | **台架单轮 API 已验；整车四轮与 1×1m 闭合未做** |
 | 路径/视觉/抓放 | 01–03 在 Pi+STM32 分工 | ❌ 无 `Hostcode/Vision` 等 | **上位机仅 Comm 验证** |
 | 机械/展开 | 05 方案已定 | ⚠️ 软件无展开状态机 | 依赖硬件队并行 |
-| 自动化验证 | 未写在旧 Snapshot | ✅ `validate.ps1` 双 Profile PASS | **领先旧 Plan 快照** |
+| 自动化验证 | 未写在旧 Snapshot | ✅ `pi-host-usb` / `imu-smoke` / **`can-emm-api`** PASS | **CAN/Emm 矩阵已纳入门禁** |
 | 团队流程 | — | ✅ GitLab + `TEAM_DEVELOPMENT_GUIDE` + QA | 需按 Goal 节奏执行 |
 
-**当前所处 Plan 阶段（估算）**：介于 **Phase 0 后半**（工程骨架 + 通讯冒烟）与 **Phase 1 起点**（里程计/大循环未开始）之间。
+**当前所处 Plan 阶段（估算）**：**Phase 0 后半**（CAN/Emm 台架联调已闭合）→ 正在向 **Phase 0 里程计指标**（互补滤波 + 1×1m 闭合）与 **Phase 1 入口**（`EVT_POSE` + `MOV_*` 真执行）推进。
 
 **旧快照说明**：`Plan/docs/PROJECT-STATUS-SNAPSHOT.md` 写「待创建 CubeMX」已过时；以本文为准。
 
@@ -31,7 +31,7 @@ Plan 来源：[`Plan/README.md`](../Plan/README.md) §5。
 
 | Plan 阶段 | 周次 | 里程碑（Plan） | 2026-05-26 实际 | 判定 |
 |-----------|------|----------------|-----------------|------|
-| **Phase 0** | W1–W2 | 机械定型；里程计 1×1m 闭合 ≤5cm | USB-CDC 6/6；**IMU `imu-smoke` PASS**；T3 100Hz 仅 IMU 积分；CAN **发帧冒烟**（`can-smoke`）；**无**轮速融合/闭合 | 🟡 进行中 |
+| **Phase 0** | W1–W2 | 机械定型；里程计 1×1m 闭合 ≤5cm | USB-CDC 6/6；IMU PASS；CAN **Emm 读速/控速/API 矩阵**（`can-smoke` / `can-emm-api`）；T3 **已接 T2 轮速**；**无**互补滤波/闭合/四轮整车 | 🟡 **CAN 子项≈完成，里程计指标未完成** |
 | **Phase 1** | W3–W4 | 任务码 + 大循环静态成功率 ≥80% | 未开始（无扫码/规划/巡航集成） | 🔴 未开始 |
 | **Phase 2** | W5–W6 | 动态抓取 ≥90%；1 环放置 ≥70% | 未开始 | 🔴 未开始 |
 | **Phase 3** | W7–W8 | 码垛 ≥90%；障碍抽签 ≥80% | 未开始 | 🔴 未开始 |
@@ -46,13 +46,13 @@ Plan 来源：[`Plan/README.md`](../Plan/README.md) §5。
 
 | Plan 模块 | 文档路径 | 计划核心能力 | 对应 Task / Hostcode | 完成度 | 说明 |
 |-----------|----------|--------------|----------------------|--------|------|
-| **00 里程计** | `docs/00-chassis-odometry/` | FK + 互补滤波 + 打滑检测 | T1/T2/T3 | **~35%** | IMU 双缓冲+软件零点；T3 FK 骨架；**轮速/互补/闭合未做** |
+| **00 里程计** | `docs/00-chassis-odometry/` | FK + 互补滤波 + 打滑检测 | T1/T2/T3 | **~50%** | IMU + T2 `S_VEL` 轮询 + T3 `ChassisOdom_UpdateWheels`；**互补/残差/闭合未做** |
 | **01 路径规划** | `docs/01-chassis-path-planning/` | A* + Pure Pursuit + VL53 + IBVS | T7 + Pi | **0%** | T7 占位；无 Pi 规划代码 |
 | **02 动态抓取** | `docs/02-vision-dynamic-grasping/` | Kalman + 抓取窗 | Pi 视觉 + T6 | **0%** | 仓库无视觉 Hostcode |
 | **03 精准放置码垛** | `docs/03-precision-placement-stacking/` | IBVS + 力位混合 + 码垛验证 | T6 + Pi | **0%** | T6 占位；dispatch 仅 ACK |
 | **04 通信协议** | `docs/04-rtos-comm-protocol/` | 帧协议 + 命令执行 + 50Hz EVT_POSE | T5 + `Hostcode/Comm` | **45%** | 传输层见 §3.2；执行层未动 |
 | **05 机械部署** | `docs/05-mechanical-deployment/` | 折叠/重心/偏摆臂机构 | 机械 + 少量 GPIO | **文档✅ / 实机?** | 需硬件队确认 Phase0 |
-| **工程设施** | — | — | `workflow/`、Git、QA | **70%** | 见 §3.3 |
+| **工程设施** | — | — | `workflow/`、Git、QA | **75%** | 新增 `can-emm-api` / `can-motor-drive` Profile |
 
 完成度定义：**0%** 无实现 · **5–20%** 骨架/日志 · **40%** 可联调单点 · **70%** 子系统可验收 · **100%** 达到 Plan 指标。
 
@@ -103,6 +103,8 @@ Plan 来源：[`Plan/README.md`](../Plan/README.md) §5。
 | USB CDC 双任务收发 + 主会话 LED | `T5_Comm`、`usb_cdc_interface.c`、`usbd_cdc_if.c` |
 | T5 联调经验总览（DTR/LED/Send） | `Task/T5_Comm/QA/USB-CDC-LED-SESSION-LESSONS.md` |
 | Profile 驱动验证流水线 | `workflow/lib/Workflow.ps1` |
+| CAN/Emm 自动化矩阵 | `can-emm-api.json`、`emm_api_test.c`、[`EMM_API_TEST.md`](../Task/T2_Encoder_Rx/QA/EMM_API_TEST.md) |
+| CAN 硬件冒烟与排障 QA | `Task/T2_Encoder_Rx/QA/CAN-*.md` |
 | 联调问题库（3 篇 QA + 索引） | `Task/T5_Comm/QA/`、`Task/QA_WORKFLOW.md` |
 | GitLab 托管 + 团队指南 | `TEAM_DEVELOPMENT_GUIDE.md` |
 
@@ -143,7 +145,7 @@ CubeMX 已为 **VL53 XSHUT×4** 等留有引脚（`gpio.c`），但 **无** `Tas
 | VL53L0X ×4 | 防撞 | I2C1 | **P1 先 1 颗**验证 → 再扩 4 |
 | **HWT101CT** | 航向 IMU | **USART2** PD5/PD6，115200 | **已接线** → `imu-smoke` 验收 P0-1 |
 
-**BSP 仓库状态**：`bsp_imu`、`bsp_ringbuffer`(lwrb)、`bsp_can`、`X_V2`、`bsp_delay` **已进 CMake**；T3 直读 BSP 双缓冲（队列可选）；T2 经 `X_V2_Read_Sys_Params` 发 CAN。
+**BSP 仓库状态**：`bsp_imu`、`bsp_ringbuffer`(lwrb)、`bsp_can`、`BSP/ZDT_Lib`（`bsp_Emm_Lib` + `bsp_X_Lib`）、`bsp_delay` **已进 CMake**；**已移除** `BSP/X_V2/`；T2/T4 经 `bsp_zdt_motor.h` / Emm V5 API 发 CAN。
 
 **IMU 要点（2026-05-26）**：0x53 航向 byte6–7；0x52 用 **Wy@4–5**；上电/按键 **先判静止再采 20 帧**（yaw+gz 对称）；`imu-gyro-calibrate.ps1` 可选标定。
 
@@ -153,61 +155,51 @@ CubeMX 已为 **VL53 XSHUT×4** 等留有引脚（`gpio.c`），但 **无** `Tas
 
 ```text
 Plan 假设链：  里程计可信 → 巡航可跑 → Pi 发 MOV_CRUISE_TO → 视觉 IBVS → 臂抓放
-当前断点：      T3 未实现 ────────────────────┘
-                T5 dispatch 只 ACK、未投递队列 ─┘
-（已消除）      USB 传输/LED 不再阻塞 Pi 侧 6/6 验证
+当前断点：      T3 无互补/闭合 ─────────────┐
+                T4 无 MOV 闭环 / PID ───────┤
+                T5 dispatch 只 ACK ─────────┘
+（已消除）      USB 传输/LED；CAN 单轮 Emm API 矩阵
 ```
 
-1. **算法文档在 Plan，代码仍在「任务壳」**：`00-chassis-odometry/05-simple-fk-implementation.md` 未移植进 `T3_Odometry.c`。  
-2. **协议与执行解耦未完成**：`04-rtos-comm-protocol` 要求命令驱动状态机，现仅有协议外壳。  
-3. **Pi 侧能力不平衡**：`Hostcode/Comm` 成熟，**无** `Hostcode/Vision`、`Hostcode/Planning` 对应 01/02/03。  
-4. **验证范围偏通讯**：`pi-host-usb` PASS 仅覆盖协议冒烟与 CDC 链路；**不能**代表 Phase1+ 赛规指标（闭合误差、1 环命中率等）。  
-5. **T5 传输层已收敛**：后续精力应从「串口/LED 联调」转向 **T3 + EVT_POSE + dispatch 队列**（见 P0）。
+1. **里程计缺 Plan 核心算法**：FK 已有，**互补滤波、残差打滑、1×1m 闭合** 未实现/未测。  
+2. **台架 vs 整车**：`T2_BENCH_SINGLE_MOTOR=1` 仅验证 0x01；**0x02–0x04 接线 + MMCL 四轮** 未整车验收。  
+3. **协议与执行解耦未完成**：`MOV_*` / `SYS_RESET_POSE` 仅 RTT 打印 + ACK，未进 `Queue_OdomCmd` / T4。  
+4. **Pi 侧能力不平衡**：`Hostcode/Comm` 成熟，**无** Vision/Planning。  
+5. **验证范围**：`can-emm-api` 证明 Emm 协议与 T2/T4 联调；**不能**替代 Phase0 闭合或 Phase1 巡航指标。
 
 ---
 
 ## 5. 下一步做什么（技术路线，按优先级）
 
-与 [`ENGINEERING_MANAGEMENT.md`](ENGINEERING_MANAGEMENT.md) 中 Sprint 一致；此处为技术拆解。
+> 2026-05-29：**轨 B（CAN/Emm 台架）已基本完成**；当前主战场转为 **整车四轮 + 里程计闭合 + Pi 位姿/运动命令**。
 
-### 当前一周（双轨并行）
+### 本周优先（建议顺序）
 
-**轨 A — IMU（主链路已通）**
+| # | 工作项 | 负责人 | 验收 |
+|---|--------|--------|------|
+| **1** | 四轮接线：`T2_BENCH_SINGLE_MOTOR=0`，拨码 0x01–0x04，`can-smoke` 四轮 `valid=1` | 底盘 | RTT `wheel0..3` 有转速 |
+| **2** | T4 低速试转：`T2_AUTO_SELFTEST_ON_BOOT=1` → `can-motor-drive` PASS | 底盘 | 四轮 En→30RPM→Stop |
+| **3** | T3 互补滤波 + 残差门限（Plan `03-fusion-algorithm.md`） | 底盘 | RTT 手推/慢转 θ 与 enc 一致 |
+| **4** | **1×1m 方形闭合** 尺量 ≤5cm，QA 一篇 | 底盘 | Phase0 里程计勾选 |
+| **5** | `pi_protocol_dispatch`：`MOV_VEL`/`MOV_STOP` → T4 `Chassis_SetVelocity` / `Chassis_EStop` | 通讯 | Pi 发 0x21 车动/停 |
+| **6** | `EVT_POSE` 50Hz（T3→T5）+ PC/Pi 收 0x60 | 通讯 | 新脚本或扩展 `rpi_usb_verify` |
+| **7** | Profile `odom-smoke` | 集成 | `validate.ps1` PASS |
 
-| 顺序 | 工作项 | 产出 / 验收 |
-|------|--------|-------------|
-| **A1** | 接线 TX→PD6、RX→PD5、共地、115200 | ✅ |
-| **A2** | T1 + `bsp_imu` DMA+IDLE+双缓冲 | ✅ |
-| **A3** | 0x55 0x52/0x53 → yaw / Wy→gz | ✅ `imu-smoke` |
-| **A4** | 软件零点：静止 Δ 判定 + 20 帧；KEY_USR 1s 重做 | ✅ |
-| **A5** | T3 消费 IMU 做 FK 积分 | ✅ 骨架（轮速=0） |
-| **A6** | 互补滤波 + 1×1m 闭合 ≤5cm | 🔴 下一步 |
+日常固件勿开 `GC_EMM_API_TEST`（仅联调 Emm 矩阵时用 `-DGC_EMM_API_TEST=ON`）。
 
-**轨 B — 底盘 CAN（**当前优先：实机冒烟**）**
+### P0 清单（更新后）
 
-| 顺序 | 工作项 | 产出 / 验收 |
-|------|--------|-------------|
-| **B1** | `can.c` Filter + Start + RX0 中断 | ✅ |
-| **B2** | `bsp_can` + `X_V2` 进 CMake | ✅ |
-| **B3** | T2 周期发读参数帧（`can-smoke`） | ✅ 代码在 `T2_Encoder_Rx.c` |
-| **B4** | **实机**：接线 + `validate.ps1 -Profile can-smoke` | 🟡 **待你测**（见 §5.1） |
-| **B5** | T4：0x01–0x04 使能 + 低速 `Vel_Control` | 🔴 |
-| **B6** | T2：0x35 轮速 → `Queue_EncoderData` → T3 | 🔴 |
-
-Sprint 1 周末验收：**A5 手推仅 IMU 积分** 或 **B4+B6 接轮速**；闭合误差属 **A6/S2**。
-
-### P0 — 打通「数据 → 位姿 → 协议」（2–3 周，Phase 0 闭环）
-
-| 序号 | 工作项 | Plan 依据 | 产出 / 验收 |
-|------|--------|-----------|-------------|
-| P0-0 | BSP `bsp_can` + `X_V2` + CMake | [`BSP/README.md`](../BSP/README.md) §5 | ✅ 编译 + T2 发帧 |
-| P0-0b | **CAN 实机冒烟** | [`CAN-HARDWARE-AND-SMOKE.md`](../Task/T2_Encoder_Rx/QA/CAN-HARDWARE-AND-SMOKE.md) | `can-smoke`：tx≥1；有电机 rx≥1 |
-| P0-1 | HWT101 + T1 + 软件零点 | 00 §4.4 | ✅ `imu-smoke` PASS |
-| P0-2 | Emm 轮速 0x35 + T2 → `Queue_EncoderData` | 00 | 🔴 |
-| P0-3 | T3 轮速接入 + 互补滤波 + 闭合 | `05-simple-fk-implementation.md` | 🟡 FK 骨架；闭合未测 |
-| P0-4 | `pi_protocol_dispatch`：`MOV_*`/`SYS_RESET_POSE` 投递 `Queue_OdomCmd` 等 | `04-rtos-comm-protocol` | Pi 发 0x20 后 T4/T7 有日志动作 |
-| P0-5 | 周期 `EVT_POSE`（50Hz）从 T3 经 T5 发出 | 04 §4.3.2 | `rpi_proto` 或新脚本可收 0x60 |
-| P0-6 | 新增 workflow Profile `odom-smoke`（可选 RTT 模式字） | workflow 惯例 | `validate.ps1` PASS |
+| 序号 | 工作项 | 状态 |
+|------|--------|------|
+| P0-0 | `bsp_can` + `ZDT_Lib` + CMake | ✅ |
+| P0-0b | CAN 硬件冒烟 + 1050 模块结论 | ✅ 见 `CAN-DEBUG-REPORT-20260528.md` |
+| P0-0c | Emm API 矩阵（Response=Both，0x01） | ✅ `can-emm-api` 2026-05-29 |
+| P0-1 | HWT101 + T1 + 软件零点 | ✅ |
+| P0-2 | T2 `S_VEL` + `Queue_EncoderData` | ✅（台架单轮） |
+| P0-3 | T3 接轮速 + **互补滤波 + 闭合** | 🟡 / 🔴 **当前重点** |
+| P0-4 | dispatch → `Queue_OdomCmd` / T4 | 🔴 |
+| P0-5 | `EVT_POSE` 50Hz | 🔴 |
+| P0-6 | Profile `odom-smoke` | 🔴 |
 
 ### P1 — Phase 1 最小大循环（3–4 周）
 
@@ -241,10 +233,10 @@ Sprint 1 周末验收：**A5 手推仅 IMU 积分** 或 **B4+B6 接轮速**；�
 
 ## 6. 建议阅读与实施顺序（对齐 Plan README）
 
-1. **本周优先**：§5 **轨 B** B4 实机 CAN 冒烟 → B5 四轮试转 → B6 轮速入 T3  
-2. **并行**：轨 A **A6** 互补滤波 + 闭合；IMU 停稳后看 RTT `sw-zero state=3`  
-3. **下周**：P0-4～P0-6（dispatch 队列 + `EVT_POSE`）  
-4. CAN 接线细则：[`Task/T2_Encoder_Rx/QA/CAN-HARDWARE-AND-SMOKE.md`](../Task/T2_Encoder_Rx/QA/CAN-HARDWARE-AND-SMOKE.md)
+1. **本周**：§5 表 **#1→#4**（四轮 + 闭合）并行 **#5→#7**（Pi 位姿/运动）  
+2. **参考**：[`EMM_API_TEST.md`](../Task/T2_Encoder_Rx/QA/EMM_API_TEST.md)、[`BSP/README.md`](../BSP/README.md) §0  
+3. **勿重复投入**：Emm 单轮 API 矩阵已验收；除非换固件/Response 菜单再跑 `can-emm-api`  
+4. CAN 接线：[`CAN-HARDWARE-AND-SMOKE.md`](../Task/T2_Encoder_Rx/QA/CAN-HARDWARE-AND-SMOKE.md)
 
 ---
 
@@ -252,9 +244,10 @@ Sprint 1 周末验收：**A5 手推仅 IMU 积分** 或 **B4+B6 接轮速**；�
 
 ```text
 文档 Plan ████████████████████  ~95%
-工程骨架 ████████░░░░░░░░░░░░  ~40%
-通讯协议 █████████░░░░░░░░░░░  ~45%  （传输/会话 ~70%，命令执行 ~10%）
-底盘里程 ███████░░░░░░░░░░░░░  ~35%  （IMU+T3 骨架；CAN 待发实机/轮速）
+工程骨架 ██████████░░░░░░░░░░  ~50%
+通讯协议 █████████░░░░░░░░░░░  ~45%  （传输 ~70%，命令执行 ~10%）
+底盘里程 ██████████░░░░░░░░░░  ~50%  （IMU+轮速 FK；闭合/整车四轮未完成）
+Emm/CAN  ██████████████░░░░░░  ~70%  （台架 0x01 API+轮询；四轮 MMCL 待验）
 路径规划 ░░░░░░░░░░░░░░░░░░░░  ~0%
 视觉抓放 ░░░░░░░░░░░░░░░░░░░░  ~0%
 赛规全流程 ░░░░░░░░░░░░░░░░░░░  ~0%
@@ -272,6 +265,7 @@ Sprint 1 周末验收：**A5 手推仅 IMU 积分** 或 **B4+B6 接轮速**；�
 | 2026-05-26 | HWT101CT 接 USART2；§5 拆轨 A(IMU)/B(CAN)；`BSP/README.md` §8 厂商资料 |
 | 2026-05-26 | **轨 A**：T1 `bsp_imu` 双缓冲+软件零点（静止 Δ→20 帧，KEY_USR）；T3 100Hz FK 骨架；`imu-smoke` PASS |
 | 2026-05-26 | **轨 B**：`can.c` Start/Filter/RX IRQ；`bsp_can`+`X_V2`；T2 CAN 探测；`can-smoke` Profile；QA `CAN-HARDWARE-AND-SMOKE.md` |
+| 2026-05-29 | **Emm 栈**：`X_V2`→`ZDT_Lib`；T2 `S_VEL/S_CPOS`+队列；T3 接轮速；T4 MMCL+`emm_api_test`；`can-emm-api` PASS；§5 重排为「四轮+闭合+EVT_POSE」 |
 
 ---
 
@@ -316,8 +310,9 @@ cd e:\Learning\Competition\GC_Competition\2027_GC_C\gcLogisticCar\gcLogisticCar
 
 ### 通过冒烟后的下一步（固件）
 
-1. T2：改读 **0x35 速度**（或 Emm 协议约定反馈）→ `Queue_EncoderData`  
-2. T3：`ChassisOdom_UpdateWheels` 接真实四轮速度  
-3. T4：`X_V2` 使能 + 低速 `Vel_Control` 试转 0x01–0x04  
+1. ~~T2 读 0x35 + 队列~~ → ✅  
+2. ~~T3 接轮速~~ → ✅  
+3. **四轮**：`T2_BENCH_SINGLE_MOTOR=0` + `can-motor-drive`  
+4. **闭合 + EVT_POSE + dispatch** → 见 §5  
 
 *下次更新时请修改 §2 阶段判定、§3 完成度百分比，并在 §8 追加一行。*

@@ -563,20 +563,17 @@ void EmmApiTest_T4_RunControlSuite(uint8_t motor_id)
   emm_drain_rx_window(motor_id, 40U);
   osDelay(EMM_API_GAP_MS);
 
-  emm_motor_enable(motor_id);
   Emm_V5_MMCL_Vel_Control(motor_id, 0U, 15U, 50U, true);
   Emm_V5_MMCL_Synchronous_motion(motor_id);
   Emm_V5_Synchronous_motion(motor_id);
   osDelay(600);
   Emm_V5_Stop_Now(motor_id, false);
-  emm_motor_disable(motor_id);
   emm_bit_pass(EMM_BIT_CTRL_SYNC);
   RTT_LOG_T4("[emm-api][T4] Synchronous_motion (MMCL+trig) sent\n");
   emm_drain_rx_window(motor_id, 40U);
   osDelay(EMM_API_GAP_MS);
 
   /* 回零/标定：保持失能，仅验证 Receive-ACK，不等待 9F 回零完成 */
-  emm_motor_disable(motor_id);
   if (emm_tx_wait_receive_ack(motor_id, 0x93U, emm_send_origin_set))
   {
     emm_bit_pass(EMM_BIT_CTRL_ORIGIN_SET);

@@ -22,11 +22,27 @@
 
 `emm_api_test.c` 在 **Both** 下：先等 Receive-ACK，运动类可再等 `0x9F`；读参仍只解析数据字节。
 
+### 使能：En 菜单 vs `En_Control`（0xF3）
+
+手册中有两套「使能」，联调前需分清（详见 [`BSP/ZDT_Lib/ZDT_X42S_通讯命令参考手册.md`](../../../BSP/ZDT_Lib/ZDT_X42S_通讯命令参考手册.md) §4.0）：
+
+| | **小屏 En 菜单**（§1.10） | **CAN `En_Control`**（§5.3.2 · `0xF3`） |
+|---|---------------------------|----------------------------------------|
+| **配置** | L / H / **Hold(默认)** | `Emm_V5_En_Control(addr, state, snF)` |
+| **作用** | 脉冲口 **En 引脚** 有效电平（低/高有效，或 Hold 不门控） | 驱动 **锁轴/松轴**（01/00） |
+| **本车** | CAN 控车、脉冲 En 常不接 → 保持 **Hold** | API 矩阵与 T4 **必须** 使用 |
+
+- **L**：En 脚低=使能，高=失能。  
+- **H**：En 脚高=使能，低=失能。  
+- **Hold**：En 脚电平不再限制电机（默认）。  
+
+**0xF3** 与菜单无关：未发 **F3 使能** 时 **F6/FD/MMCL 运动无效**；失能后轴可手拧。`S_FLAG` 的 **Ens_TF**（读 `0x3A`）反映当前是否已使能。
+
 ### 联调策略（避免使能拖累后续 API）
 
-1. **使能**：只验证 `F3` 的 Receive-ACK → **立即失能**（使能状态下标定/回零验证无效）。
-2. **速度 / 位置 / MMCL**：该段 **临时使能** → 验证 → **段结束失能**并 `drain` 残留 CAN 帧。
-3. **回零 / 单圈零点**：在 **失能** 下只验 `93` / `9A` 的 Receive-ACK → `Origin_Interrupt`，**不等待** `9A+9F` 回零完成。
+1. **0xF3**：只验证 Receive-ACK → **立即失能**（持使能时 **93/9A 零点/回零** 结果无效）。  
+2. **速度 / 位置 / MMCL**：段内 **临时 F3 使能** → 测试 → **段末失能** + `drain`。  
+3. **回零 / 单圈零点**：**失能** 下只验 `93` / `9A`（`9A+12`=进行中）→ `Origin_Interrupt`，**不等** `9A+9F`。
 
 ## 编译与运行
 
@@ -45,7 +61,7 @@ RTT：**Terminal 5**（`[T2]` / `[emm-api]` / `[T4]`）。
 | `Read_System_State_Params` | 0x43 | **T2** | 诊断，非周期 |
 | `Read_Sys_Params(S_VBUS/FLAG/…)` | 0x24/0x3A… | **T2** | 周期/告警；**不受 Response 影响** |
 | `Read_Sys_Params(S_VEL/S_CPOS)` | 0x35/0x36 | **T2** | → `T2_GetWheelSpeedMps` / `T2_GetWheelPositionDeg` |
-| `En_Control` | 0xF3 | **T4** | 运行前使能；停控后应失能 |
+| `En_Control` | 0xF3 | **T4** | CAN 锁轴/松轴（≠ 小屏 En 菜单 L/H/Hold）；运行前使能、停控后失能 |
 | `Vel_Control` | 0xF6 | **T4** | 速度环；Both 时另有到位无关 ACK |
 | `Pos_Control` | 0xFD | **T4** | Both 时可收到 `FD+9F` 到位帧 |
 | `MMCL_*` + `Multi_Motor_Cmd` | — | **T4** | `Chassis_SetVelocity` |

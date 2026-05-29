@@ -28,5 +28,6 @@ RTT：**Terminal 5**。
 
 ## 联调文档
 
-- [`QA/EMM_API_TEST.md`](QA/EMM_API_TEST.md)
+- [`QA/EMM_API_TEST.md`](QA/EMM_API_TEST.md)（含 **En 菜单 vs 0xF3**）
+- [`../BSP/ZDT_Lib/ZDT_X42S_通讯命令参考手册.md`](../BSP/ZDT_Lib/ZDT_X42S_通讯命令参考手册.md)（手册第 5 章对照）
 - [`QA/CAN-HARDWARE-AND-SMOKE.md`](QA/CAN-HARDWARE-AND-SMOKE.md)
