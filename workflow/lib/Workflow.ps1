@@ -433,8 +433,12 @@ function Invoke-WorkflowVerification {
         $phaseIdx++
         Write-WfPhase -Index $phaseIdx -Total $phaseTotal -Name '编译固件'
         $emmApi = ($cfg.pipeline.build.emm_api_test -eq $true)
+        $fourProbe = ($cfg.pipeline.build.four_motor_probe -eq $true)
+        $motorDrive = ($cfg.pipeline.build.motor_drive_test -eq $true)
         $buildArgs = @{ Preset = $Preset }
         if ($emmApi) { $buildArgs['EmmApiTest'] = $true }
+        if ($fourProbe) { $buildArgs['FourMotorProbe'] = $true }
+        if ($motorDrive) { $buildArgs['MotorDriveTest'] = $true }
         $exit = Invoke-WfCommand -Label "cmake preset: $Preset" -Block {
             & (Join-Path $scriptsRoot 'build.ps1') @buildArgs 2>&1 | Out-Host
         }

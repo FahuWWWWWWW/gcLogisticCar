@@ -20,6 +20,11 @@
 #define T2_BENCH_SINGLE_MOTOR 1
 #endif
 
+/** 1=上电对 0x01–0x04 逐台读 VBUS/FLAG/VEL/CPOS（需 CMake -DGC_FOUR_MOTOR_PROBE=ON） */
+#ifndef T2_FOUR_MOTOR_PROBE_ON_BOOT
+#define T2_FOUR_MOTOR_PROBE_ON_BOOT 0
+#endif
+
 /** 1=每次上电 Emm En/Vel/Stop 自测（workflow can-motor-drive）；日常调试可改 0 */
 #ifndef T2_AUTO_SELFTEST_ON_BOOT
 #define T2_AUTO_SELFTEST_ON_BOOT 0
@@ -374,20 +379,49 @@ static bool t2_run_selftest(uint8_t motor_id)
   osDelay(200);
   Emm_V5_Stop_Now(motor_id, false);
   osDelay(300);
+  Emm_V5_En_Control(motor_id, false, false);
+  osDelay(100);
   (void)t2_request_velocity(motor_id, &enc);
   (void)t2_request_position(motor_id, &pos_deg);
 
   g_selftest_pass = saw_motion;
   g_t2_selftest_pass_flag = saw_motion ? 1U : 0U;
   g_t2_selftest_peak_rpm = peak_rpm;
-  RTT_LOG_T2("[T2] selftest %s peak_rpm=%u saw_rpm>0=%u pos_deg=%.2f\n",
+  RTT_LOG_T2("[T2] selftest motor=0x%02X %s peak_rpm=%u saw_rpm>0=%u pos_deg=%.2f\n",
+             (unsigned)motor_id,
              saw_motion ? "PASS" : "FAIL",
              (unsigned)peak_rpm,
              saw_motion ? 1U : 0U,
              (double)pos_deg);
   return saw_motion;
 }
+
+#if (T2_NUM_MOTORS > 1U)
+static bool t2_run_selftest_all(void)
+{
+  uint8_t pass_mask = 0U;
+
+  RTT_LOG_T2("[T2] === four-motor drive selftest (sequential) ===\n");
+  osDelay(500);
+
+  for (uint8_t i = 0U; i < T2_NUM_MOTORS; i++)
+  {
+    if (t2_run_selftest(s_motor_ids[i]))
+    {
+      pass_mask |= (uint8_t)(1U << i);
+    }
+    osDelay(800);
+  }
+
+  g_selftest_pass = (pass_mask == ((1U << T2_NUM_MOTORS) - 1U));
+  g_t2_selftest_pass_flag = g_selftest_pass ? 1U : 0U;
+  RTT_LOG_T2("[T2] selftest summary pass_mask=0x%02X\n", (unsigned)pass_mask);
+  RTT_LOG_T2("[T2] selftest %s\n", g_selftest_pass ? "PASS" : "FAIL");
+  return g_selftest_pass;
+}
 #endif
+
+#endif /* T2_AUTO_SELFTEST_ON_BOOT */
 
 bool T2_SelfTestPassed(void)
 {
@@ -450,6 +484,122 @@ bool T2_GetWheelSpeedMps(float v_out[4])
   return true;
 }
 
+#if (T2_FOUR_MOTOR_PROBE_ON_BOOT != 0)
+static void t2_run_four_motor_probe(void)
+{
+  static const uint8_t k_probe_ids[] = {0x01U, 0x02U, 0x03U, 0x04U};
+  uint8_t ok_mask = 0U;
+
+  RTT_LOG_T2("\n[T2] === four-motor probe (0x01-0x04) ===\n");
+  BSP_CAN_AbortPendingTx();
+  BSP_CAN_RefreshMonitor();
+  RTT_LOG_T2("[T2] probe preflight lec=%u esr=0x%08lX bus_off=%u\n",
+             (unsigned)BSP_CAN_GetLastErrorCode(),
+             (unsigned long)g_can_bus_monitor.esr,
+             (unsigned)BSP_CAN_IsBusOff());
+  osDelay(800);
+
+  for (uint8_t i = 0U; i < 4U; i++)
+  {
+    uint8_t mid = k_probe_ids[i];
+    BSP_CAN_WireFrame_t rx;
+    uint16_t vbus_mv = 0U;
+    uint8_t flag = 0U;
+    uint8_t oflag = 0U;
+    uint16_t rpm = 0U;
+    uint8_t dir = 0U;
+    float pos_deg = 0.0f;
+    uint8_t hit = 0U;
+
+    RTT_LOG_T2("[T2] --- motor 0x%02X ---\n", (unsigned)mid);
+
+    if (t2_request_sys_param(mid, S_VBUS, &rx) && rx.dlc >= 3U && rx.data[0] == 0x24U)
+    {
+      vbus_mv = (uint16_t)(((uint16_t)rx.data[1] << 8) | rx.data[2]);
+      hit |= 0x01U;
+      RTT_LOG_T2("[T2]   VBUS=%u mV\n", (unsigned)vbus_mv);
+    }
+    else
+    {
+      RTT_LOG_T2("[T2]   VBUS FAIL\n");
+    }
+    osDelay(40);
+
+    if (t2_request_sys_param(mid, S_FLAG, &rx) && rx.data[0] == 0x3AU)
+    {
+      flag = rx.data[1];
+      hit |= 0x02U;
+      RTT_LOG_T2("[T2]   FLAG=0x%02X ens=%u stall=%u\n",
+                 (unsigned)flag,
+                 (unsigned)(flag & 0x01U),
+                 (unsigned)((flag >> 3) & 0x01U));
+    }
+    else
+    {
+      RTT_LOG_T2("[T2]   FLAG FAIL\n");
+    }
+    osDelay(40);
+
+    if (t2_request_sys_param(mid, S_OFLAG, &rx) && rx.data[0] == 0x3BU)
+    {
+      oflag = rx.data[1];
+      hit |= 0x04U;
+      RTT_LOG_T2("[T2]   OFLAG=0x%02X\n", (unsigned)oflag);
+    }
+    else
+    {
+      RTT_LOG_T2("[T2]   OFLAG FAIL\n");
+    }
+    osDelay(40);
+
+    EncoderData_t enc;
+    if (t2_request_velocity(mid, &enc))
+    {
+      rpm = enc.velocity_rpm;
+      dir = enc.direction;
+      hit |= 0x08U;
+      RTT_LOG_T2("[T2]   VEL dir=%u rpm=%u\n", (unsigned)dir, (unsigned)rpm);
+    }
+    else
+    {
+      RTT_LOG_T2("[T2]   VEL FAIL\n");
+    }
+    osDelay(40);
+
+    if (t2_request_position(mid, &pos_deg))
+    {
+      hit |= 0x10U;
+      RTT_LOG_T2("[T2]   CPOS=%.2f deg\n", (double)pos_deg);
+    }
+    else
+    {
+      RTT_LOG_T2("[T2]   CPOS FAIL\n");
+    }
+    osDelay(40);
+
+    if (hit == 0x1FU)
+    {
+      ok_mask |= (uint8_t)(1U << i);
+    }
+
+    RTT_LOG_T2("[T2] motor 0x%02X hit=0x%02X (%s)\n",
+               (unsigned)mid,
+               (unsigned)hit,
+               (hit == 0x1FU) ? "OK" : "PARTIAL");
+  }
+
+  {
+    BSP_CAN_Stats_t stats;
+    BSP_CAN_GetStats(&stats);
+    RTT_LOG_T2("[T2] === probe SUMMARY ok_mask=0x%02X tx=%lu fail=%lu lec=%u ===\n",
+               (unsigned)ok_mask,
+               (unsigned long)stats.tx_ok,
+               (unsigned long)stats.tx_fail,
+               (unsigned)BSP_CAN_GetLastErrorCode());
+  }
+}
+#endif
+
 void T2_Encoder_Rx_Task(void *argument)
 {
   uint8_t poll_idx = 0U;
@@ -484,7 +634,18 @@ void T2_Encoder_Rx_Task(void *argument)
 #elif (T2_AUTO_SELFTEST_ON_BOOT != 0)
   if (hcan1.State == HAL_CAN_STATE_LISTENING)
   {
+    osDelay(2000);
+#if (T2_NUM_MOTORS > 1U)
+    (void)t2_run_selftest_all();
+#else
     (void)t2_run_selftest(s_motor_ids[0]);
+#endif
+  }
+#elif (T2_FOUR_MOTOR_PROBE_ON_BOOT != 0)
+  if (hcan1.State == HAL_CAN_STATE_LISTENING)
+  {
+    osDelay(2000);
+    t2_run_four_motor_probe();
   }
 #endif
 
@@ -523,6 +684,23 @@ void T2_Encoder_Rx_Task(void *argument)
         BSP_CAN_Stats_t stats;
         BSP_CAN_GetStats(&stats);
         BSP_CAN_RefreshMonitor();
+#if (T2_NUM_MOTORS > 1U)
+        for (uint8_t wi = 0U; wi < T2_NUM_MOTORS; wi++)
+        {
+          RTT_LOG_T2("[T2] wheel%u id=0x%02X rpm=%u pos=%.1f valid=%u pos_v=%u\n",
+                     (unsigned)wi,
+                     (unsigned)s_motor_ids[wi],
+                     (unsigned)g_wheel_rpm[wi],
+                     (double)g_wheel_pos_deg[wi],
+                     (unsigned)g_wheel_valid[wi],
+                     (unsigned)g_wheel_pos_valid[wi]);
+        }
+        RTT_LOG_T2("[T2] rx_ok=%lu tx=%lu fail=%lu lec=%u\n",
+                   (unsigned long)g_enc_rx_ok,
+                   (unsigned long)stats.tx_ok,
+                   (unsigned long)stats.tx_fail,
+                   (unsigned)BSP_CAN_GetLastErrorCode());
+#else
         RTT_LOG_T2("[T2] wheel0 rpm=%u pos=%.1f valid=%u pos_v=%u rx_ok=%lu tx=%lu fail=%lu lec=%u\n",
                    (unsigned)g_wheel_rpm[0],
                    (double)g_wheel_pos_deg[0],
@@ -532,6 +710,7 @@ void T2_Encoder_Rx_Task(void *argument)
                    (unsigned long)stats.tx_ok,
                    (unsigned long)stats.tx_fail,
                    (unsigned)BSP_CAN_GetLastErrorCode());
+#endif
       }
     }
 

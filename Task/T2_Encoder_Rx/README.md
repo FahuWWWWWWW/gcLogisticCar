@@ -6,10 +6,19 @@
 
 | 宏 | 默认 | 说明 |
 |----|------|------|
-| `T2_BENCH_SINGLE_MOTOR` | 1 | 台架仅 0x01；整车改 0 |
+| `T2_BENCH_SINGLE_MOTOR` | 0（`GC_FOUR_WHEEL=ON` 默认） | 1=台架仅 0x01；日常四轮由 CMake 控制 |
 | `T2_AUTO_SELFTEST_ON_BOOT` | 0 | 1=上电 Emm `En`→30RPM×3s→`Stop` |
 | `T2_VERBOSE_CAN_LOG` | 0 | 1=打印每帧 TX/RX 十六进制 |
 | `T2_EMM_API_TEST_ON_BOOT` | 0 | 1=上电跑 API 矩阵（**阶段已结案**，仅回归时 `-DGC_EMM_API_TEST=ON`） |
+
+## 日常固件（默认）
+
+```powershell
+cmake --preset Debug          # GC_FOUR_WHEEL=ON，四轮 S_VEL/S_CPOS 轮询
+cmake --build build/Debug
+```
+
+台架单电机：`-DGC_FOUR_WHEEL=OFF`
 
 ## 自动化验证
 

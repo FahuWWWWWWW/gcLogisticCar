@@ -1,0 +1,49 @@
+{
+    "_comment": "T3 里程计互补滤波验证：IMU + 轮速 FK + 互补滤波 + 打滑检测",
+    "id": "odom-fusion",
+    "title": "里程计互补滤波验证",
+    "description": "验证 T3 互补滤波算法：角度去环、残差检测、打滑标志",
+    "version": 1,
+
+    "target": {
+        "elf": "build/{preset}/gcLogisticCar.elf",
+        "device": "STM32F407VE",
+        "jlink_speed": 4000
+    },
+
+    "pipeline": {
+        "build": { "enabled": true },
+        "flash": { "enabled": true },
+        "settle": {
+            "enabled": true,
+            "seconds": 5,
+            "label": "等待 IMU + T2 + T3 初始化"
+        }
+    },
+
+    "host_test": {
+        "enabled": false
+    },
+
+    "observability": {
+        "rtt": {
+            "enabled": true,
+            "requires_probe": "JLink",
+            "tool": "D:/JLink/JLinkRTTLogger.exe",
+            "channel": 0,
+            "capture_seconds": 15,
+            "overlap_with_host_test": false,
+            "patterns": {
+                "required": ["[T3]", "θ=", "slip=", "fault="],
+                "forbidden": ["HardFault", "assert failed"],
+                "min_lines": 15
+            }
+        }
+    },
+
+    "debug_launch": {
+        "JLink": "gcLogisticCar: Debug (J-Link)",
+        "STLink": "gcLogisticCar: Debug (ST-Link)",
+        "DAPLink": "gcLogisticCar: Debug (DAPLink)"
+    }
+}

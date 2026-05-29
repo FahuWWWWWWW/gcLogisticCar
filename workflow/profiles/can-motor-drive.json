@@ -1,8 +1,8 @@
 {
-  "_comment": "T2 上电自测：En→30RPM×3s→停；需接 0x01 电机",
+  "_comment": "四轮顺序驱动自测；编译需 -DGC_MOTOR_DRIVE_TEST=ON",
   "id": "can-motor-drive",
-  "title": "CAN 电机驱动自测",
-  "description": "Emm En/Vel/Stop + S_VEL/S_CPOS；RTT 需 selftest PASS（需 T2_AUTO_SELFTEST_ON_BOOT=1）",
+  "title": "CAN 电机驱动自测（四轮）",
+  "description": "四轮顺序 En→30RPM×3s→Stop；RTT Terminal 5",
   "version": 1,
 
   "target": {
@@ -12,12 +12,12 @@
   },
 
   "pipeline": {
-    "build": { "enabled": true },
+    "build": { "enabled": true, "motor_drive_test": true },
     "flash": { "enabled": true },
     "settle": {
       "enabled": true,
-      "seconds": 0,
-      "label": "烧录后立即采 RTT（覆盖上电自测）"
+      "seconds": 2,
+      "label": "等待 RTT 连接后跑四轮自测"
     }
   },
 
@@ -31,24 +31,22 @@
       "requires_probe": "JLink",
       "tool": "D:/JLink/JLinkRTTLogger.exe",
       "channel": 0,
-      "capture_seconds": 20,
+      "capture_seconds": 35,
       "overlap_with_host_test": false,
       "patterns": {
         "required": [
+          "=== four-motor drive selftest",
           "[T2] selftest PASS",
-          "[T2] CAN bus started",
-          "peak_rpm=",
-          "pos_deg="
-        ],
-        "required_any": [
+          "pass_mask=0x0F",
           "saw_rpm>0=1"
         ],
+        "required_any": [],
         "forbidden": [
           "HardFault",
           "assert failed",
           "selftest FAIL"
         ],
-        "min_lines": 8
+        "min_lines": 12
       }
     }
   },

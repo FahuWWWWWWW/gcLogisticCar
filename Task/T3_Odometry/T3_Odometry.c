@@ -14,17 +14,17 @@
 #include "task.h"
 
 #ifndef ODOM_L_HALF_M
-#define ODOM_L_HALF_M  0.20f
+#define ODOM_L_HALF_M 0.20f
 #endif
 #ifndef ODOM_W_HALF_M
-#define ODOM_W_HALF_M  0.20f
+#define ODOM_W_HALF_M 0.20f
 #endif
 #ifndef ODOM_WHEEL_R_M
 #define ODOM_WHEEL_R_M 0.03f
 #endif
 
-#define T3_ODOM_HZ           100U
-#define T3_LOG_INTERVAL_MS   500U
+#define T3_ODOM_HZ 100U
+#define T3_LOG_INTERVAL_MS 500U
 
 void T3_Odometry_Task(void *argument)
 {
@@ -55,8 +55,9 @@ void T3_Odometry_Task(void *argument)
     if (BSP_IMU_GetPose(&imu))
     {
       imu_ok++;
-      ChassisOdom_UpdateImu(&odom, imu.yaw_deg_cont);
+      ChassisOdom_UpdateImu(&odom, imu.yaw_deg_cont, imu.gyro_z_dps);
       ChassisOdom_UpdateWheels(&odom, v_wheel);
+      ChassisOdom_Step(&odom);
 
       snap.x_m = odom.x_m;
       snap.y_m = odom.y_m;
@@ -77,11 +78,13 @@ void T3_Odometry_Task(void *argument)
       if ((now - log_tick) >= pdMS_TO_TICKS(T3_LOG_INTERVAL_MS))
       {
         log_tick = now;
-        RTT_LOG_T3("[T3] x=%.3f m y=%.3f m yaw=%.2f deg gz=%.3f dps ok=%lu miss=%lu\n",
+        RTT_LOG_T3("[T3] x=%.3f y=%.3f θ=%.2f° gz=%.3f slip=%lu fault=%u ok=%lu miss=%lu\n",
                    (double)odom.x_m,
                    (double)odom.y_m,
-                   (double)imu.yaw_deg,
+                   (double)(odom.theta_rad * 180.0f / 3.14159265f),
                    (double)imu.gyro_z_dps,
+                   (unsigned long)odom.slip_counter,
+                   (unsigned)odom.fault_flag,
                    (unsigned long)imu_ok,
                    (unsigned long)imu_miss);
       }

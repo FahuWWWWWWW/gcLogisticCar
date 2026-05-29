@@ -3,7 +3,9 @@ param(
     [ValidateSet('Debug', 'Release')]
     [string]$Preset = 'Debug',
     [switch]$Clean,
-    [switch]$EmmApiTest
+    [switch]$EmmApiTest,
+    [switch]$FourMotorProbe,
+    [switch]$MotorDriveTest
 )
 
 # CMake/ninja 常把进度写到 stderr；Stop 会误判为失败
@@ -28,10 +30,16 @@ try {
     }
 
     if ($EmmApiTest) {
-        & cmake --preset $Preset -DGC_EMM_API_TEST=ON
+        & cmake --preset $Preset -DGC_EMM_API_TEST=ON -DGC_FOUR_MOTOR_PROBE=OFF -DGC_MOTOR_DRIVE_TEST=OFF -DGC_FOUR_WHEEL=OFF
+    }
+    elseif ($FourMotorProbe) {
+        & cmake --preset $Preset -DGC_FOUR_MOTOR_PROBE=ON -DGC_EMM_API_TEST=OFF -DGC_MOTOR_DRIVE_TEST=OFF -DGC_FOUR_WHEEL=OFF
+    }
+    elseif ($MotorDriveTest) {
+        & cmake --preset $Preset -DGC_MOTOR_DRIVE_TEST=ON -DGC_EMM_API_TEST=OFF -DGC_FOUR_MOTOR_PROBE=OFF -DGC_FOUR_WHEEL=OFF
     }
     else {
-        & cmake --preset $Preset
+        & cmake --preset $Preset -DGC_EMM_API_TEST=OFF -DGC_FOUR_MOTOR_PROBE=OFF -DGC_MOTOR_DRIVE_TEST=OFF -DGC_FOUR_WHEEL=ON
     }
     if ((Get-BuildExitCode) -ne 0) {
         exit 1

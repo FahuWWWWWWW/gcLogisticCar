@@ -88,9 +88,23 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 )
 
 option(GC_EMM_API_TEST "上电运行 Emm API 矩阵（T2 读参 + T4 控制）" OFF)
+option(GC_FOUR_WHEEL "日常四轮轮询（T2_BENCH_SINGLE_MOTOR=0）" ON)
+option(GC_FOUR_MOTOR_PROBE "上电四轮读参探测（T2_BENCH_SINGLE_MOTOR=0）" OFF)
+option(GC_MOTOR_DRIVE_TEST "上电四轮驱动自测 En/Vel/Stop（T2_BENCH_SINGLE_MOTOR=0）" OFF)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE)
 if(GC_EMM_API_TEST)
     target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE T2_EMM_API_TEST_ON_BOOT=1)
+endif()
+if(GC_MOTOR_DRIVE_TEST)
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
+        T2_BENCH_SINGLE_MOTOR=0
+        T2_AUTO_SELFTEST_ON_BOOT=1)
+elseif(GC_FOUR_MOTOR_PROBE)
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
+        T2_BENCH_SINGLE_MOTOR=0
+        T2_FOUR_MOTOR_PROBE_ON_BOOT=1)
+elseif(GC_FOUR_WHEEL)
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE T2_BENCH_SINGLE_MOTOR=0)
 endif()
 
 list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)

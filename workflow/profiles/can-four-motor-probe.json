@@ -1,0 +1,61 @@
+{
+  "_comment": "四轮读参探测；编译需 -DGC_FOUR_MOTOR_PROBE=ON",
+  "id": "can-four-motor-probe",
+  "title": "四轮电机读参探测",
+  "description": "上电对 0x01–0x04 读 VBUS/FLAG/VEL/CPOS；RTT Terminal 5",
+  "version": 1,
+
+  "target": {
+    "elf": "build/{preset}/gcLogisticCar.elf",
+    "device": "STM32F407VE",
+    "jlink_speed": 4000
+  },
+
+  "pipeline": {
+    "build": { "enabled": true, "four_motor_probe": true },
+    "flash": { "enabled": true },
+    "settle": {
+      "enabled": true,
+      "seconds": 3,
+      "label": "等待 RTT 连接后跑四轮 probe"
+    }
+  },
+
+  "host_test": {
+    "enabled": false
+  },
+
+  "observability": {
+    "rtt": {
+      "enabled": true,
+      "requires_probe": "JLink",
+      "tool": "D:/JLink/JLinkRTTLogger.exe",
+      "channel": 0,
+      "capture_seconds": 30,
+      "overlap_with_host_test": false,
+      "patterns": {
+        "required": [
+          "=== four-motor probe",
+          "probe SUMMARY"
+        ],
+        "required_any": [
+          "motor 0x01 hit=",
+          "motor 0x02 hit=",
+          "motor 0x03 hit=",
+          "motor 0x04 hit="
+        ],
+        "forbidden": [
+          "HardFault",
+          "assert failed"
+        ],
+        "min_lines": 20
+      }
+    }
+  },
+
+  "debug_launch": {
+    "JLink": "gcLogisticCar: Debug (J-Link)",
+    "STLink": "gcLogisticCar: Debug (ST-Link)",
+    "DAPLink": "gcLogisticCar: Debug (DAPLink)"
+  }
+}
