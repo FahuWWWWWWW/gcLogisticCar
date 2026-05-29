@@ -78,10 +78,12 @@ void T3_Odometry_Task(void *argument)
       if ((now - log_tick) >= pdMS_TO_TICKS(T3_LOG_INTERVAL_MS))
       {
         log_tick = now;
-        RTT_LOG_T3("[T3] x=%.3f y=%.3f θ=%.2f° gz=%.3f slip=%lu fault=%u ok=%lu miss=%lu\n",
+        RTT_LOG_T3("[T3] x=%.3f y=%.3f θ=%.2f° | vx=%.3f vy=%.3f gz=%.3f | slip=%lu fault=%u | ok=%lu miss=%lu\n",
                    (double)odom.x_m,
                    (double)odom.y_m,
                    (double)(odom.theta_rad * 180.0f / 3.14159265f),
+                   (double)odom.vx_b,
+                   (double)odom.vy_b,
                    (double)imu.gyro_z_dps,
                    (unsigned long)odom.slip_counter,
                    (unsigned)odom.fault_flag,
