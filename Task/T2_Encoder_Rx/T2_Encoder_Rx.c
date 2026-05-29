@@ -523,14 +523,15 @@ void T2_Encoder_Rx_Task(void *argument)
         BSP_CAN_Stats_t stats;
         BSP_CAN_GetStats(&stats);
         BSP_CAN_RefreshMonitor();
-        RTT_LOG_T2("[T2] wheel0 rpm=%u pos=%.1f valid=%u pos_v=%u rx_ok=%lu tx=%lu fail=%lu\n",
+        RTT_LOG_T2("[T2] wheel0 rpm=%u pos=%.1f valid=%u pos_v=%u rx_ok=%lu tx=%lu fail=%lu lec=%u\n",
                    (unsigned)g_wheel_rpm[0],
                    (double)g_wheel_pos_deg[0],
                    (unsigned)g_wheel_valid[0],
                    (unsigned)g_wheel_pos_valid[0],
                    (unsigned long)g_enc_rx_ok,
                    (unsigned long)stats.tx_ok,
-                   (unsigned long)stats.tx_fail);
+                   (unsigned long)stats.tx_fail,
+                   (unsigned)BSP_CAN_GetLastErrorCode());
       }
     }
 

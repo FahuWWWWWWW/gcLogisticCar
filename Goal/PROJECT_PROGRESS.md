@@ -1,6 +1,6 @@
 # 项目进度报告（Plan 对比实施）
 
-> **分析日期**：2026-05-29（Emm/ZDT 电机栈已落地；T2 轮速/位置轮询 + T3 接轮速；`can-emm-api` Workflow PASS；台架电机 0x01）  
+> **分析日期**：2026-05-30（Emm API 矩阵 **已结案**；`bsp_can` TX 邮箱修复；台架电机 0x01 `can-emm-api` PASS）  
 > **对比基准**：`Plan/` 国特攻关方案（docs/00–05 + 阶段时间线 W1–W10+）  
 > **实施基准**：`Task/`、`Hostcode/`、`workflow/`、CubeMX/HAL 工程  
 
@@ -185,7 +185,7 @@ Plan 假设链：  里程计可信 → 巡航可跑 → Pi 发 MOV_CRUISE_TO →
 | **6** | `EVT_POSE` 50Hz（T3→T5）+ PC/Pi 收 0x60 | 通讯 | 新脚本或扩展 `rpi_usb_verify` |
 | **7** | Profile `odom-smoke` | 集成 | `validate.ps1` PASS |
 
-日常固件勿开 `GC_EMM_API_TEST`（仅联调 Emm 矩阵时用 `-DGC_EMM_API_TEST=ON`）。
+日常固件勿开 `GC_EMM_API_TEST`（**Emm API 联调已结束**；仅回归时用 `-DGC_EMM_API_TEST=ON` + Profile `can-emm-api`）。
 
 ### P0 清单（更新后）
 
@@ -193,7 +193,7 @@ Plan 假设链：  里程计可信 → 巡航可跑 → Pi 发 MOV_CRUISE_TO →
 |------|--------|------|
 | P0-0 | `bsp_can` + `ZDT_Lib` + CMake | ✅ |
 | P0-0b | CAN 硬件冒烟 + 1050 模块结论 | ✅ 见 `CAN-DEBUG-REPORT-20260528.md` |
-| P0-0c | Emm API 矩阵（Response=Both，0x01） | ✅ `can-emm-api` 2026-05-29 |
+| P0-0c | Emm API 矩阵（Response=Both，0x01） | ✅ **已结案** 2026-05-30；`bsp_can` AbortPendingTx；日常 `GC_EMM_API_TEST=OFF` |
 | P0-1 | HWT101 + T1 + 软件零点 | ✅ |
 | P0-2 | T2 `S_VEL` + `Queue_EncoderData` | ✅（台架单轮） |
 | P0-3 | T3 接轮速 + **互补滤波 + 闭合** | 🟡 / 🔴 **当前重点** |

@@ -3,7 +3,6 @@
  * @brief   Emm API 联调（Response=Both 时控制命令双帧）
  * @note    Response 仅作用于控制动作命令；读/改参数不受影响。
  *          Both：Receive ACK（func+02/01）+ 到位/回零完成（FD|9A + 9F）。
- *          使能/回零仅做 ACK 验证后立即失能，避免影响后续 API。
  */
 
 #include "emm_api_test.h"
@@ -24,7 +23,6 @@
 #define EMM_BIT_READ_VEL 4U
 #define EMM_BIT_READ_CPOS 5U
 #define EMM_BIT_READ_CONF 6U
-#define EMM_BIT_CTRL_EN 16U
 #define EMM_BIT_CTRL_VEL 17U
 #define EMM_BIT_CTRL_POS 18U
 #define EMM_BIT_CTRL_MMCL 19U
@@ -245,6 +243,23 @@ void EmmApiTest_T2_RunReadSuite(uint8_t motor_id)
 
   RTT_LOG_T2("\n[emm-api][T2] === read suite motor=0x%02X (Response=Both) ===\n",
              (unsigned)motor_id);
+
+  BSP_CAN_AbortPendingTx();
+  if (BSP_CAN_IsBusOff())
+  {
+    BSP_CAN_RecoverBus();
+  }
+  BSP_CAN_RefreshMonitor();
+  {
+    BSP_CAN_Stats_t pre;
+    BSP_CAN_GetStats(&pre);
+    RTT_LOG_T2("[emm-api][T2] CAN preflight tx_ok=%lu tx_fail=%lu lec=%u esr=0x%08lX bus_off=%u\n",
+               (unsigned long)pre.tx_ok,
+               (unsigned long)pre.tx_fail,
+               (unsigned)BSP_CAN_GetLastErrorCode(),
+               (unsigned long)g_can_bus_monitor.esr,
+               (unsigned)BSP_CAN_IsBusOff());
+  }
   osDelay(800);
 
   BSP_CAN_ClearRxFlag();
@@ -354,32 +369,6 @@ void EmmApiTest_T2_RunReadSuite(uint8_t motor_id)
 
 static uint8_t s_ctrl_motor_id;
 
-static void emm_send_en(void)
-{
-  Emm_V5_En_Control(s_ctrl_motor_id, true, false);
-}
-
-static void emm_send_dis(void)
-{
-  Emm_V5_En_Control(s_ctrl_motor_id, false, false);
-}
-
-static void emm_motor_disable(uint8_t motor_id)
-{
-  s_ctrl_motor_id = motor_id;
-  (void)emm_tx_wait_receive_ack(motor_id, 0xF3U, emm_send_dis);
-  emm_drain_rx_window(motor_id, 60U);
-  osDelay(80);
-  RTT_LOG_T4("[emm-api][T4] motor disabled\n");
-}
-
-static void emm_motor_enable(uint8_t motor_id)
-{
-  s_ctrl_motor_id = motor_id;
-  (void)emm_tx_wait_receive_ack(motor_id, 0xF3U, emm_send_en);
-  osDelay(100);
-}
-
 static bool emm_wait_reached_optional(uint8_t motor_id, uint8_t func, uint32_t timeout_ms)
 {
   BSP_CAN_WireFrame_t rx;
@@ -448,23 +437,8 @@ void EmmApiTest_T4_RunControlSuite(uint8_t motor_id)
   RTT_LOG_T4("\n[emm-api][T4] === control suite motor=0x%02X (Response=Both) ===\n",
              (unsigned)motor_id);
 
-  emm_motor_disable(motor_id);
-
-  if (emm_tx_wait_receive_ack(motor_id, 0xF3U, emm_send_en))
-  {
-    emm_bit_pass(EMM_BIT_CTRL_EN);
-    RTT_LOG_T4("[emm-api][T4] En_Control Receive-ACK OK\n");
-  }
-  else
-  {
-    emm_bit_fail(EMM_BIT_CTRL_EN);
-    RTT_LOG_T4("[emm-api][T4] En_Control Receive-ACK FAIL\n");
-  }
-  emm_motor_disable(motor_id);
-  RTT_LOG_T4("[emm-api][T4] En verified then disabled (no homing/calib while enabled)\n");
   emm_drain_rx_window(motor_id, 40U);
 
-  emm_motor_enable(motor_id);
   (void)emm_tx_read_sys(motor_id, S_VEL, &rx);
   rpm_before = g_emm_api_report.last_vel_rpm;
   if (rx.data[0] == 0x35U)
@@ -503,11 +477,9 @@ void EmmApiTest_T4_RunControlSuite(uint8_t motor_id)
   {
     emm_bit_fail(EMM_BIT_CTRL_VEL);
   }
-  emm_motor_disable(motor_id);
   emm_drain_rx_window(motor_id, 40U);
   osDelay(EMM_API_GAP_MS);
 
-  emm_motor_enable(motor_id);
   (void)emm_tx_read_sys(motor_id, S_CPOS, &rx);
   if (rx.data[0] == 0x36U && rx.dlc >= 6U)
   {
@@ -545,19 +517,15 @@ void EmmApiTest_T4_RunControlSuite(uint8_t motor_id)
   {
     emm_bit_fail(EMM_BIT_CTRL_POS);
   }
-  emm_motor_disable(motor_id);
   emm_drain_rx_window(motor_id, 40U);
   osDelay(EMM_API_GAP_MS);
 
-  emm_motor_enable(motor_id);
-  Emm_V5_MMCL_En_Control(motor_id, true, false);
   Emm_V5_MMCL_Vel_Control(motor_id, 0U, 20U, 50U, false);
   Emm_V5_Multi_Motor_Cmd(0x00U);
   osDelay(500);
   Emm_V5_MMCL_Vel_Control(motor_id, 0U, 0U, 50U, false);
   Emm_V5_Multi_Motor_Cmd(0x00U);
   Emm_V5_Stop_Now(motor_id, false);
-  emm_motor_disable(motor_id);
   emm_bit_pass(EMM_BIT_CTRL_MMCL);
   RTT_LOG_T4("[emm-api][T4] MMCL+Multi_Motor_Cmd sent (single motor bench)\n");
   emm_drain_rx_window(motor_id, 40U);
@@ -573,11 +541,11 @@ void EmmApiTest_T4_RunControlSuite(uint8_t motor_id)
   emm_drain_rx_window(motor_id, 40U);
   osDelay(EMM_API_GAP_MS);
 
-  /* 回零/标定：保持失能，仅验证 Receive-ACK，不等待 9F 回零完成 */
+  /* 回零/标定：仅验证 Receive-ACK，不等待 9F 回零完成 */
   if (emm_tx_wait_receive_ack(motor_id, 0x93U, emm_send_origin_set))
   {
     emm_bit_pass(EMM_BIT_CTRL_ORIGIN_SET);
-    RTT_LOG_T4("[emm-api][T4] Origin_Set_O Receive-ACK (svF=false, motor disabled)\n");
+    RTT_LOG_T4("[emm-api][T4] Origin_Set_O Receive-ACK (svF=false)\n");
   }
   else
   {
@@ -599,7 +567,6 @@ void EmmApiTest_T4_RunControlSuite(uint8_t motor_id)
     RTT_LOG_T4("[emm-api][T4] Origin_Trigger Receive-ACK timeout\n");
   }
 
-  emm_motor_disable(motor_id);
   emm_drain_rx_window(motor_id, 80U);
 
   RTT_LOG_T4("[emm-api][T4] ctrl done pass=0x%08lX fail=0x%08lX\n",

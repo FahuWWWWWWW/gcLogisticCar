@@ -9,7 +9,7 @@
 | `T2_BENCH_SINGLE_MOTOR` | 1 | 台架仅 0x01；整车改 0 |
 | `T2_AUTO_SELFTEST_ON_BOOT` | 0 | 1=上电 Emm `En`→30RPM×3s→`Stop` |
 | `T2_VERBOSE_CAN_LOG` | 0 | 1=打印每帧 TX/RX 十六进制 |
-| `T2_EMM_API_TEST_ON_BOOT` | 0 | 1=上电跑 API 矩阵（见 `emm_api_test.c`） |
+| `T2_EMM_API_TEST_ON_BOOT` | 0 | 1=上电跑 API 矩阵（**阶段已结案**，仅回归时 `-DGC_EMM_API_TEST=ON`） |
 
 ## 自动化验证
 
@@ -20,7 +20,7 @@
 # 驱动自测：T2_AUTO_SELFTEST_ON_BOOT=1 后编译
 .\workflow\scripts\validate.ps1 -Profile can-motor-drive -Probe JLink
 
-# Emm API 矩阵（CMake -DGC_EMM_API_TEST=ON 或 profile can-emm-api）
+# Emm API 回归（阶段已结案 2026-05-30；日常勿开 GC_EMM_API_TEST）
 .\workflow\scripts\validate.ps1 -Profile can-emm-api -Probe JLink
 ```
 

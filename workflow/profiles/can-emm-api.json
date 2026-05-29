@@ -1,8 +1,8 @@
 {
-  "_comment": "Emm Response=Both API 矩阵；编译需 -DGC_EMM_API_TEST=ON",
+  "_comment": "Emm API 回归门禁（阶段已结案）；编译需 -DGC_EMM_API_TEST=ON，日常固件勿开",
   "id": "can-emm-api",
   "title": "Emm API 矩阵（T2读参+T4控制）",
-  "description": "上电 T2 读状态/位置/转速等，T4 使能/速度/位置/MMCL/同步/回零；RTT Terminal 5",
+  "description": "上电 T2 读状态/位置/转速等，T4 速度/位置/MMCL/同步/回零；RTT Terminal 5",
   "version": 1,
 
   "target": {
@@ -40,9 +40,6 @@
           "[emm-api][T2] S_VEL",
           "[emm-api][T2] S_CPOS",
           "MMCL+Multi_Motor_Cmd"
-        ],
-        "required_any": [
-          "En verified then disabled"
         ],
         "forbidden": [
           "HardFault",

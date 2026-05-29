@@ -56,6 +56,10 @@ void BSP_CAN_RecoverBus(void);
 /** DeInit + MX_CAN1_Init（State=ERROR 或硬件卡 INIT 时） */
 void BSP_CAN_FullRestart(void);
 bool BSP_CAN_IsBusOff(void);
+/** ESR[6:4] Last Error Code（3=Ack 错误常见于无应答） */
+uint8_t BSP_CAN_GetLastErrorCode(void);
+/** 中止挂起的 TX 邮箱，释放无 ACK 时占满的 mailbox */
+void BSP_CAN_AbortPendingTx(void);
 
 void BSP_CAN_GetStats(BSP_CAN_Stats_t *stats);
 void BSP_CAN_ClearRxFlag(void);

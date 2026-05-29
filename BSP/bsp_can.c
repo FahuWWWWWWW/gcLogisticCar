@@ -101,6 +101,41 @@ bool BSP_CAN_IsBusOff(void)
   return ((hcan1.Instance->ESR & CAN_ESR_BOFF) != 0U);
 }
 
+/** ESR[6:4] Last Error Code：0=无 1=Stuff 2=Form 3=Ack 4=Bit1 5=Bit0 6=CRC */
+uint8_t BSP_CAN_GetLastErrorCode(void)
+{
+  return (uint8_t)((hcan1.Instance->ESR >> CAN_ESR_LEC_Pos) & 0x7U);
+}
+
+/** 释放被 AutoRetransmission 占住的 TX 邮箱（无总线 ACK 时常见 LEC=3） */
+void BSP_CAN_AbortPendingTx(void)
+{
+  uint32_t pending = 0U;
+
+  if (HAL_CAN_IsTxMessagePending(&hcan1, CAN_TX_MAILBOX0) != 0U)
+  {
+    pending |= CAN_TX_MAILBOX0;
+  }
+  if (HAL_CAN_IsTxMessagePending(&hcan1, CAN_TX_MAILBOX1) != 0U)
+  {
+    pending |= CAN_TX_MAILBOX1;
+  }
+  if (HAL_CAN_IsTxMessagePending(&hcan1, CAN_TX_MAILBOX2) != 0U)
+  {
+    pending |= CAN_TX_MAILBOX2;
+  }
+  if (pending != 0U)
+  {
+    (void)HAL_CAN_AbortTxRequest(&hcan1, pending);
+  }
+}
+
+static bool bsp_can_mailboxes_all_busy(void)
+{
+  return ((hcan1.Instance->TSR & (CAN_TSR_TME0 | CAN_TSR_TME1 | CAN_TSR_TME2)) ==
+          0U);
+}
+
 static void bsp_can_force_leave_init(void)
 {
   if ((hcan1.Instance->MSR & CAN_MSR_INAK) != 0U)
@@ -139,11 +174,26 @@ void BSP_CAN_RecoverBus(void)
     return;
   }
 
+  /* 先中止挂起发送，避免无 ACK 时邮箱占满导致 tx_fail 飙升 */
+  BSP_CAN_AbortPendingTx();
+
+  if (bsp_can_mailboxes_all_busy())
+  {
+    BSP_CAN_AbortPendingTx();
+  }
+
+  if (!bsp_can_mailboxes_all_busy())
+  {
+    (void)HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING);
+    return;
+  }
+
   bsp_can_force_leave_init();
   (void)HAL_CAN_Stop(&hcan1);
   hcan1.State = HAL_CAN_STATE_READY;
   (void)HAL_CAN_Start(&hcan1);
   (void)HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING);
+  g_can_bus_started = 1U;
 }
 
 bool BSP_CAN_StartBus(void)
@@ -304,6 +354,10 @@ void can_SendCmd(__IO uint8_t *cmd, uint8_t len)
   {
     BSP_CAN_RecoverBus();
   }
+  else if (bsp_can_mailboxes_all_busy())
+  {
+    BSP_CAN_AbortPendingTx();
+  }
 
   uint8_t motor_addr = cmd[0];
   uint8_t func_code = cmd[1];
@@ -340,7 +394,7 @@ void can_SendCmd(__IO uint8_t *cmd, uint8_t len)
     uint32_t tx_mailbox = bsp_can_pick_tx_mailbox();
     if (tx_mailbox == 0xFFFFFFFFU)
     {
-      BSP_CAN_RecoverBus();
+      BSP_CAN_AbortPendingTx();
       tx_mailbox = bsp_can_pick_tx_mailbox();
       if (tx_mailbox == 0xFFFFFFFFU)
       {
@@ -351,23 +405,24 @@ void can_SendCmd(__IO uint8_t *cmd, uint8_t len)
 
     if (HAL_CAN_AddTxMessage(&hcan1, (CAN_TxHeaderTypeDef *)(&can.CAN_TxMsg), Can_Tx_buf, &tx_mailbox) != HAL_OK)
     {
-      g_can_stats.tx_fail++;
-      BSP_CAN_RecoverBus();
-      break;
+      BSP_CAN_AbortPendingTx();
+      if (HAL_CAN_AddTxMessage(&hcan1, (CAN_TxHeaderTypeDef *)(&can.CAN_TxMsg), Can_Tx_buf, &tx_mailbox) != HAL_OK)
+      {
+        g_can_stats.tx_fail++;
+        break;
+      }
     }
 
     g_can_stats.tx_ok++;
     bsp_can_store_wire_tx();
 
-    /* 仅等"刚提交那个邮箱"完成发送（最多 ~2ms@500k 一帧），
-     * 不再死等三邮箱全清；超时直接返回，由 HAL TSR/ESR 反映状态。
-     * ⚠ [TIMING-SENSITIVE] 单帧最坏 ~250µs；2ms 足以覆盖一次重传。
-     */
+    /* 等待本邮箱发送完成；超时则 Abort，防止 AutoRetransmission 永久占坑 */
     uint32_t timeout = 0U;
     while (HAL_CAN_IsTxMessagePending(&hcan1, tx_mailbox) != 0U)
     {
       if (++timeout > 200000U)
       {
+        (void)HAL_CAN_AbortTxRequest(&hcan1, tx_mailbox);
         break;
       }
     }

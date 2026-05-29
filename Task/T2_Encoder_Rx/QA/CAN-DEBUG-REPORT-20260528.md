@@ -308,3 +308,26 @@ RTT 帧解析  = [T2] rx id=0x01 ext=0x00100 dlc=2 b0=0x24
 | `.augment/rules/2027_GC_C.md` 1.3 节              | 项目规则与代码对齐，记录已废弃的位时序组合及原因                                                |
 | `Task/T2_Encoder_Rx/QA/CAN-PHYSICAL-CHECKLIST.md` | 新增物理层基本排查清单                                                                          |
 | `Task/T2_Encoder_Rx/QA/CAN-MODULE-CROSSCHECK.md`  | 新增模块替换前 5 分钟交叉验证清单                                                               |
+
+---
+
+## 11. TX 邮箱占满（2026-05-30 修复）
+
+### 现象
+
+电机上电但读参全 FAIL；RTT `tx=3 fail=123+`，`vbus=0`，无 RX。ESR **LEC=3**（Ack 错误）。
+
+### 根因
+
+总线无 ACK 时 `AutoRetransmission=ENABLE` 使帧在邮箱内持续重传；`can_SendCmd` 超时退出后未 **Abort**，三邮箱占满后 `tx_fail` 飙升。此前每次失败还触发 `RecoverBus`/`FullRestart`，加剧异常。
+
+### 修复（`BSP/bsp_can.c`）
+
+| API / 行为 | 说明 |
+|------------|------|
+| `BSP_CAN_AbortPendingTx()` | 发送前/失败时释放挂起邮箱 |
+| 单邮箱超时 | `HAL_CAN_AbortTxRequest` 后退出等待 |
+| `BSP_CAN_RecoverBus` | 先 Abort；仅 Bus-Off 时 FullRestart |
+| `BSP_CAN_GetLastErrorCode()` | T2 preflight / 状态行 `lec=` |
+
+验收：`can-emm-api` PASS（`verify-can-emm-api-20260530-014147.txt`）。Emm API 联调阶段 **结案**；日常固件 `GC_EMM_API_TEST=OFF`。

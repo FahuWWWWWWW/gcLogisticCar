@@ -30,26 +30,33 @@
 |---|---------------------------|----------------------------------------|
 | **配置** | L / H / **Hold(默认)** | `Emm_V5_En_Control(addr, state, snF)` |
 | **作用** | 脉冲口 **En 引脚** 有效电平（低/高有效，或 Hold 不门控） | 驱动 **锁轴/松轴**（01/00） |
-| **本车** | CAN 控车、脉冲 En 常不接 → 保持 **Hold** | API 矩阵与 T4 **必须** 使用 |
+| **本车** | CAN 控车、脉冲 En 常不接 → 保持 **Hold** | **T4 运行前**由业务代码发 F3；**读参不受 F3 影响** |
 
-- **L**：En 脚低=使能，高=失能。  
-- **H**：En 脚高=使能，低=失能。  
-- **Hold**：En 脚电平不再限制电机（默认）。  
+**API 矩阵（`emm_api_test.c`）**：2026-05-30 起 **不再测 0xF3**；日常 T4 仍应在运动前使能、停控后失能，见 [`BSP/README.md`](../../../BSP/README.md) §0。
 
-**0xF3** 与菜单无关：未发 **F3 使能** 时 **F6/FD/MMCL 运动无效**；失能后轴可手拧。`S_FLAG` 的 **Ens_TF**（读 `0x3A`）反映当前是否已使能。
+### CAN 发送层（`bsp_can`）
 
-### 联调策略（避免使能拖累后续 API）
+无总线 ACK 时 `AutoRetransmission` 会占满 TX 邮箱，表现为 `tx` 停滞、`fail` 飙升、读参全 FAIL。修复（2026-05-30）：
 
-1. **0xF3**：只验证 Receive-ACK → **立即失能**（持使能时 **93/9A 零点/回零** 结果无效）。  
-2. **速度 / 位置 / MMCL**：段内 **临时 F3 使能** → 测试 → **段末失能** + `drain`。  
-3. **回零 / 单圈零点**：**失能** 下只验 `93` / `9A`（`9A+12`=进行中）→ `Origin_Interrupt`，**不等** `9A+9F`。
+- `BSP_CAN_AbortPendingTx()`：发送前/超时后释放挂起邮箱  
+- 发送失败时 **Abort + 重试**，仅在 Bus-Off 时 `FullRestart`  
+- 套件开始前 **preflight** 打印 `lec/esr`；T2 状态行带 `lec=`（3=Ack 错误 → 查接线/终端/地址）
 
-## 编译与运行
+## 编译与运行（仅回归联调）
+
+> **阶段状态**：Emm API 矩阵 **已结案**（2026-05-30 PASS）。日常固件 **勿** 开 `GC_EMM_API_TEST`；需要复验时再执行下列命令。
 
 ```powershell
 cmake --preset Debug -DGC_EMM_API_TEST=ON
 cmake --build build/Debug
 .\workflow\scripts\validate.ps1 -Profile can-emm-api -Probe JLink
+```
+
+日常开发：
+
+```powershell
+cmake --preset Debug
+cmake --build build/Debug
 ```
 
 RTT：**Terminal 5**（`[T2]` / `[emm-api]` / `[T4]`）。
@@ -85,7 +92,6 @@ RTT：**Terminal 5**（`[T2]` / `[emm-api]` / `[T4]`）。
 | 4 | `READ_VEL` | `S_VEL` (0x35) |
 | 5 | `READ_CPOS` | `S_CPOS` (0x36) |
 | 6 | `READ_CONF` | `Read_Motor_Conf` (0x42) |
-| 16 | `CTRL_EN` | `En_Control` Receive-ACK |
 | 17 | `CTRL_VEL` | `Vel_Control` + 转速变化 |
 | 18 | `CTRL_POS` | `Pos_Control` + 位置变化 |
 | 19 | `CTRL_MMCL` | MMCL + `Multi_Motor_Cmd` |
@@ -99,7 +105,21 @@ RTT：**Terminal 5**（`[T2]` / `[emm-api]` / `[T4]`）。
 
 ## 测试记录
 
-### 2026-05-29 01:02（最新复验 · 推荐记录，Response=Both，电机 0x01）
+### 2026-05-30 01:41（结案 · CAN 邮箱修复后复验）
+
+| 项目 | 结果 |
+|------|------|
+| **Workflow** | **PASS**（`validate.ps1 -Profile can-emm-api -Probe JLink`） |
+| **根因** | 无 ACK 时 TX 邮箱被 `AutoRetransmission` 占满 → `tx=3 fail=123+`；非 F3 使能问题 |
+| **修复** | `bsp_can`：`AbortPendingTx`、超时 Abort、轻量 `RecoverBus`；套件 preflight |
+| **矩阵** | 已移除 `En_Control (0xF3)` 测试段；读参/控制仍验 Receive-ACK 与数据帧 |
+| **门禁** | `S_VEL`、`S_CPOS`、`MMCL`、`ctrl done`、`SUMMARY` 均命中 |
+
+**日志**：`Logkeeper/verify-can-emm-api-20260530-014147.txt`
+
+**阶段结论**：Emm API 联调 **结束**；日常固件默认 `GC_EMM_API_TEST=OFF`，本 Profile 仅作回归。
+
+### 2026-05-29 01:02（Response=Both，电机 0x01）
 
 | 项目 | 结果 |
 |------|------|
@@ -142,6 +162,7 @@ cmake --build build/Debug
 
 | 日期 | pass | fail | Workflow | 备注 |
 |------|------|------|----------|------|
+| 2026-05-30 01:41 | — | — | PASS | **结案**；CAN 邮箱修复；无 F3 段 |
 | 2026-05-29 01:02 | `0x007F005F` | `0x00000020` | PASS | 推荐基线；T4 全过 |
 | 2026-05-29 01:00 | `0x005B007F` | `0x00240000` | FAIL* | *RTT 门禁；固件 Pos/Origin_Set 未过 |
 | 2026-05-29 00:51 | `0x003F007F` | `0x00400000` | PASS | 仅回零触发 bit22 未置位 |
