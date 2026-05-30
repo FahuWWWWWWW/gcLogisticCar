@@ -14,7 +14,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$resolvedImage = Join-Path $repoRoot $ImagePath
+$resolvedImage = (Join-Path $repoRoot $ImagePath) -replace '\\', '/'
 
 if (-not [System.IO.Path]::IsPathRooted($OpenOcdExe)) {
     $exeCandidate = Get-Command $OpenOcdExe -ErrorAction SilentlyContinue

@@ -4,9 +4,33 @@
  */
 
 #include "rtt_channel.h"
+#include "usart.h"
 #include "cmsis_os.h"
 #include <stdio.h>
 #include <stdarg.h>
+#include <string.h>
+
+#ifndef GC_LOG_USART1
+#define GC_LOG_USART1 1
+#endif
+
+static void log_usart1_write(const char *s)
+{
+#if (GC_LOG_USART1 != 0)
+  size_t len;
+
+  if ((__get_IPSR() != 0U) || (s == NULL))
+  {
+    return;
+  }
+  len = strlen(s);
+  if (len == 0U)
+  {
+    return;
+  }
+  (void)HAL_UART_Transmit(&huart1, (const uint8_t *)s, (uint16_t)len, 100U);
+#endif
+}
 
 #ifndef RTT_LOG_LINE_MAX
 #define RTT_LOG_LINE_MAX  128U
@@ -55,6 +79,7 @@ void RTT_LogPrintfEx(uint8_t terminal, const char *fmt, ...)
 
   g_rtt_line[sizeof(g_rtt_line) - 1U] = '\0';
   RTT_LogString(terminal, g_rtt_line);
+  log_usart1_write(g_rtt_line);
 
   if (g_rtt_mtx != NULL)
   {

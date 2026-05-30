@@ -184,6 +184,7 @@ void MX_FREERTOS_Init(void)
 
   /* USER CODE BEGIN RTOS_MUTEX */
   RTT_LogModuleInit();
+  RTT_LOG_T2("[BOOT] USART1 log bridge ready (115200 PA9/PA10 DAPLink)\n");
   /* USER CODE END RTOS_MUTEX */
 
   /* USER CODE BEGIN RTOS_SEMAPHORES */
