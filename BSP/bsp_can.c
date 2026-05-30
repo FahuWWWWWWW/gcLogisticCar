@@ -309,8 +309,14 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
     return;
   }
 
-  if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, (CAN_RxHeaderTypeDef *)(&can.CAN_RxMsg), Can_Rx_buf) == HAL_OK)
+  /* 一次中断可能积压多帧；只读最后一帧会丢 0x02/0x04 的 S_VEL 回包 */
+  while (HAL_CAN_GetRxFifoFillLevel(hcan, CAN_RX_FIFO0) > 0U)
   {
+    if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, (CAN_RxHeaderTypeDef *)(&can.CAN_RxMsg), Can_Rx_buf) != HAL_OK)
+    {
+      break;
+    }
+
     g_can_stats.rx_frames++;
     g_can_stats.last_ext_id = can.CAN_RxMsg.ExtId;
     g_can_stats.last_motor_id = (uint8_t)((can.CAN_RxMsg.ExtId >> 8) & 0xFFU);

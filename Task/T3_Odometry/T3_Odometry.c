@@ -13,14 +13,15 @@
 #include "FreeRTOS.h"
 #include "task.h"
 
+/* 实测几何（2026-05-31）：R=77/2 mm，轴距 186 mm，轮距 130 mm */
+#ifndef ODOM_WHEEL_R_M
+#define ODOM_WHEEL_R_M (38.5f / 1000.0f)
+#endif
 #ifndef ODOM_L_HALF_M
-#define ODOM_L_HALF_M 0.20f
+#define ODOM_L_HALF_M (93.0f / 1000.0f)
 #endif
 #ifndef ODOM_W_HALF_M
-#define ODOM_W_HALF_M 0.20f
-#endif
-#ifndef ODOM_WHEEL_R_M
-#define ODOM_WHEEL_R_M 0.03f
+#define ODOM_W_HALF_M (65.0f / 1000.0f)
 #endif
 
 #define T3_ODOM_HZ 100U
@@ -40,7 +41,11 @@ void T3_Odometry_Task(void *argument)
   ChassisOdom_Init(&odom, ODOM_L_HALF_M, ODOM_W_HALF_M, ODOM_WHEEL_R_M);
   ChassisOdom_SetDt(&odom, 1.0f / (float)T3_ODOM_HZ);
 
-  RTT_LOG_T3("[T3] Odometry %.0f Hz (IMU + T2 wheels)\n", (double)T3_ODOM_HZ);
+  RTT_LOG_T3("[T3] Odometry %.0f Hz (IMU + T2 wheels) geom R=%.1fmm L=%.0f W=%.0f\n",
+             (double)T3_ODOM_HZ,
+             (double)(ODOM_WHEEL_R_M * 1000.0f),
+             (double)(ODOM_L_HALF_M * 2000.0f),
+             (double)(ODOM_W_HALF_M * 2000.0f));
 
   osDelay(300);
 

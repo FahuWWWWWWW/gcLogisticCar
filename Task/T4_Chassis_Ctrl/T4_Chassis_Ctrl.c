@@ -18,6 +18,9 @@
 #ifndef T4_CHASSIS_YAW_ON_BOOT
 #define T4_CHASSIS_YAW_ON_BOOT 0
 #endif
+#ifndef T4_CHASSIS_BENCH_SPIN_ON_BOOT
+#define T4_CHASSIS_BENCH_SPIN_ON_BOOT 0
+#endif
 
 #define YAW_CONTROL_FREQ_HZ 100U
 #define YAW_CONTROL_DT_S (1.0f / (float)YAW_CONTROL_FREQ_HZ)
@@ -103,7 +106,7 @@ void T4_Chassis_Ctrl_Task(void *argument)
 #endif
 
 #if (T4_CHASSIS_BENCH_PROBE_ON_BOOT != 0) || (T4_CHASSIS_BENCH_SEQ_ON_BOOT != 0) || \
-    (T4_CHASSIS_BENCH_SYNC_ON_BOOT != 0)
+    (T4_CHASSIS_BENCH_SYNC_ON_BOOT != 0) || (T4_CHASSIS_BENCH_SPIN_ON_BOOT != 0)
   RTT_LOG_T4("[T4] bench wait %ums (RTT settle)\n", (unsigned)T4_CHASSIS_BENCH_BOOT_DELAY_MS);
   osDelay(T4_CHASSIS_BENCH_BOOT_DELAY_MS);
   Chassis_Bench_RunBoot();

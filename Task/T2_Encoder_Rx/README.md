@@ -14,6 +14,8 @@
 
 `T2_VERBOSE_CAN_LOG` 可在 `T2_Encoder_Rx.c` 中改为 `1` 做十六进制联调。
 
+四轮模式下 T2 会 **上电预读 S_VEL**（`primed valid FL=...`），周期日志带 `vel_miss=`。若 FR/RR 曾出现 `valid=0` 而 `pos_v=1`，多为 CAN 回包被覆盖——已由 `bsp_can` FIFO 排空 + T2 交叉消费回包修复。
+
 ## 日常固件
 
 ```powershell
@@ -22,6 +24,8 @@ cmake --build build/Debug
 ```
 
 ## 自动化验证
+
+`can-smoke` 固件含 **上电四轮同步试转**（25RPM×2.5s），RTT 可见 `spin sample rpm FL=...`；手拨无 rpm 属正常（S_VEL 为驱动器反馈，非自由转动编码器）。
 
 ```powershell
 .\workflow\scripts\validate.ps1 -Profile can-smoke -Probe JLink

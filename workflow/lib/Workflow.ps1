@@ -441,12 +441,14 @@ function Invoke-WorkflowVerification {
         $motorDrive = ($cfg.pipeline.build.motor_drive_test -eq $true)
         $fourMmcl = ($cfg.pipeline.build.four_motor_mmcl_test -eq $true)
         $chassisYaw = ($cfg.pipeline.build.chassis_yaw_control -eq $true)
+        $canSmokeSpin = ($cfg.pipeline.build.can_smoke_spin -eq $true)
         $buildArgs = @{ Preset = $Preset }
         if ($emmApi) { $buildArgs['EmmApiTest'] = $true }
         if ($fourProbe) { $buildArgs['FourMotorProbe'] = $true }
         if ($motorDrive) { $buildArgs['MotorDriveTest'] = $true }
         if ($fourMmcl) { $buildArgs['FourMotorMmclTest'] = $true }
         if ($chassisYaw) { $buildArgs['ChassisYawControl'] = $true }
+        if ($canSmokeSpin) { $buildArgs['CanSmokeSpin'] = $true }
         $exit = Invoke-WfCommand -Label "cmake preset: $Preset" -Block {
             & (Join-Path $scriptsRoot 'build.ps1') @buildArgs 2>&1 | Out-Host
         }

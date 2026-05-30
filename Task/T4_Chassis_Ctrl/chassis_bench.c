@@ -20,9 +20,12 @@
 #ifndef T4_CHASSIS_BENCH_PROBE_ON_BOOT
 #define T4_CHASSIS_BENCH_PROBE_ON_BOOT 0
 #endif
+#ifndef T4_CHASSIS_BENCH_SPIN_ON_BOOT
+#define T4_CHASSIS_BENCH_SPIN_ON_BOOT 0
+#endif
 
 #if (T4_CHASSIS_BENCH_SYNC_ON_BOOT != 0) || (T4_CHASSIS_BENCH_SEQ_ON_BOOT != 0) || \
-    (T4_CHASSIS_BENCH_PROBE_ON_BOOT != 0)
+    (T4_CHASSIS_BENCH_PROBE_ON_BOOT != 0) || (T4_CHASSIS_BENCH_SPIN_ON_BOOT != 0)
 volatile uint8_t g_chassis_bench_done = 0U;
 #else
 volatile uint8_t g_chassis_bench_done = 1U;
@@ -44,6 +47,11 @@ volatile uint16_t g_chassis_bench_seq_peak_rpm;
 #define BENCH_SEQ_RUN_MS 3000U
 #define BENCH_SEQ_READ_MS 500U
 #define BENCH_SEQ_RPM_MIN 5U
+
+#define BENCH_SPIN_RPM 25U
+#define BENCH_SPIN_RUN_MS 2500U
+#define BENCH_SPIN_SAMPLE_MS 350U
+#define BENCH_SPIN_RPM_MIN 5U
 
 static uint8_t bench_sys_param_func(SysParams_t param)
 {
@@ -112,11 +120,14 @@ static bool bench_wait_vel_rx(uint8_t motor_id, uint16_t *rpm_out, uint8_t *dir_
     {
       uint8_t mid = (uint8_t)((rx.ext_id >> 8) & 0xFFU);
 
-      if (mid == motor_id && rx.data[0] == 0x35U && rx.dlc >= 4U)
+      if (rx.data[0] == 0x35U && rx.dlc >= 4U)
       {
-        *dir_out = rx.data[1];
-        *rpm_out = (uint16_t)(((uint16_t)rx.data[2] << 8) | rx.data[3]);
-        return true;
+        if (mid == motor_id)
+        {
+          *dir_out = rx.data[1];
+          *rpm_out = (uint16_t)(((uint16_t)rx.data[2] << 8) | rx.data[3]);
+          return true;
+        }
       }
     }
     if ((osKernelGetTickCount() - t0) >= pdMS_TO_TICKS(BENCH_RX_WAIT_MS))
@@ -331,6 +342,101 @@ static bool bench_run_one_sequential(uint8_t motor_id)
   return saw_motion;
 }
 
+#if (T4_CHASSIS_BENCH_SPIN_ON_BOOT != 0)
+bool Chassis_Bench_RunSpinSmoke(void)
+{
+  const uint8_t *ids = Chassis_GetMotorIds();
+  uint16_t peak_rpm[CHASSIS_MOTOR_COUNT];
+  uint16_t sample_rpm[CHASSIS_MOTOR_COUNT];
+  uint8_t pass_mask = 0U;
+  uint8_t saw_rpm = 0U;
+  uint32_t run_start;
+  uint32_t next_sample;
+
+  memset(peak_rpm, 0, sizeof(peak_rpm));
+
+  RTT_LOG_T4("[T4] === four-wheel spin (F6 sync) ===\n");
+  RTT_LOG_T2("[T2] === four-wheel spin (F6 sync) ===\n");
+  BSP_CAN_AbortPendingTx();
+  osDelay(300);
+
+  Chassis_SetEnableAll(true);
+  osDelay(300);
+  Chassis_DriveSyncSameRpm(BENCH_SPIN_RPM, 0U);
+  RTT_LOG_T4("[T4] spin F6 Vel %u RPM x4 + SyncTrig\n", (unsigned)BENCH_SPIN_RPM);
+  RTT_LOG_T2("[T2] spin start target_rpm=%u\n", (unsigned)BENCH_SPIN_RPM);
+
+  run_start = osKernelGetTickCount();
+  next_sample = run_start;
+  while ((osKernelGetTickCount() - run_start) < pdMS_TO_TICKS(BENCH_SPIN_RUN_MS))
+  {
+    uint32_t now = osKernelGetTickCount();
+
+    if ((now - next_sample) >= pdMS_TO_TICKS(BENCH_SPIN_SAMPLE_MS))
+    {
+      next_sample = now;
+      for (uint8_t i = 0U; i < CHASSIS_MOTOR_COUNT; i++)
+      {
+        uint16_t rpm = 0U;
+
+        sample_rpm[i] = 0U;
+        if (bench_read_vel(ids[i], &rpm))
+        {
+          sample_rpm[i] = rpm;
+          if (rpm > 0U)
+          {
+            saw_rpm = 1U;
+          }
+          if (rpm > peak_rpm[i])
+          {
+            peak_rpm[i] = rpm;
+          }
+        }
+      }
+      RTT_LOG_T2("[T2] spin sample rpm FL=%u FR=%u RL=%u RR=%u\n",
+                 (unsigned)sample_rpm[0],
+                 (unsigned)sample_rpm[1],
+                 (unsigned)sample_rpm[2],
+                 (unsigned)sample_rpm[3]);
+      RTT_LOG_T4("[T4] spin sample rpm 0x%02X=%u 0x%02X=%u 0x%02X=%u 0x%02X=%u\n",
+                 (unsigned)ids[0], (unsigned)sample_rpm[0],
+                 (unsigned)ids[1], (unsigned)sample_rpm[1],
+                 (unsigned)ids[2], (unsigned)sample_rpm[2],
+                 (unsigned)ids[3], (unsigned)sample_rpm[3]);
+    }
+    osDelay(5);
+  }
+
+  Chassis_EStop();
+  osDelay(200);
+
+  for (uint8_t i = 0U; i < CHASSIS_MOTOR_COUNT; i++)
+  {
+    if (peak_rpm[i] >= BENCH_SPIN_RPM_MIN)
+    {
+      pass_mask |= (uint8_t)(1U << i);
+    }
+  }
+
+  g_chassis_bench_seq_pass = (pass_mask == 0x0FU) ? 1U : 0U;
+  g_chassis_bench_seq_peak_rpm = peak_rpm[0];
+
+  RTT_LOG_T2("[T2] spin saw_rpm>0=%u\n", (unsigned)saw_rpm);
+  RTT_LOG_T2("[T2] spin SUMMARY pass_mask=0x%02X peak FL=%u FR=%u RL=%u RR=%u %s\n",
+             (unsigned)pass_mask,
+             (unsigned)peak_rpm[0],
+             (unsigned)peak_rpm[1],
+             (unsigned)peak_rpm[2],
+             (unsigned)peak_rpm[3],
+             (pass_mask == 0x0FU) ? "PASS" : "FAIL");
+  RTT_LOG_T4("[T4] spin SUMMARY pass_mask=0x%02X %s\n",
+             (unsigned)pass_mask,
+             (pass_mask == 0x0FU) ? "PASS" : "FAIL");
+
+  return (pass_mask == 0x0FU);
+}
+#endif
+
 bool Chassis_Bench_RunSequentialDriveTest(void)
 {
   const uint8_t *ids = Chassis_GetMotorIds();
@@ -513,7 +619,7 @@ bool Chassis_Bench_RunSyncDriveTest(void)
 void Chassis_Bench_RunBoot(void)
 {
 #if (T4_CHASSIS_BENCH_PROBE_ON_BOOT != 0) || (T4_CHASSIS_BENCH_SEQ_ON_BOOT != 0) || \
-    (T4_CHASSIS_BENCH_SYNC_ON_BOOT != 0)
+    (T4_CHASSIS_BENCH_SYNC_ON_BOOT != 0) || (T4_CHASSIS_BENCH_SPIN_ON_BOOT != 0)
   g_chassis_bench_done = 0U;
 #endif
 
@@ -523,6 +629,8 @@ void Chassis_Bench_RunBoot(void)
   (void)Chassis_Bench_RunSequentialDriveTest();
 #elif (T4_CHASSIS_BENCH_SYNC_ON_BOOT != 0)
   (void)Chassis_Bench_RunSyncDriveTest();
+#elif (T4_CHASSIS_BENCH_SPIN_ON_BOOT != 0)
+  (void)Chassis_Bench_RunSpinSmoke();
 #endif
 
   g_chassis_bench_done = 1U;

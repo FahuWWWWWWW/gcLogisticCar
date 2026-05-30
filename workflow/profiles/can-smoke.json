@@ -1,8 +1,8 @@
 {
-  "_comment": "CAN1 500kbps：T2 周期读 0x01 S_VEL(0x35)；有电机时应 rx>0",
+  "_comment": "四轮 CAN 冒烟：上电 F6 同步试转 2.5s 采样 S_VEL，再 T2 轮询",
   "id": "can-smoke",
   "title": "CAN 总线冒烟",
-  "description": "MCU 发帧 tx>=1；接电机时 rx>=1。T2 RTT Terminal5 打印 TX cmd/TX wire/RX wire",
+  "description": "四轮同步 25RPM 试转 + T2 周期读速；RTT Terminal5",
   "version": 1,
 
   "target": {
@@ -12,12 +12,12 @@
   },
 
   "pipeline": {
-    "build": { "enabled": true },
+    "build": { "enabled": true, "can_smoke_spin": true },
     "flash": { "enabled": true },
     "settle": {
       "enabled": true,
-      "seconds": 2,
-      "label": "等待 CAN 探测任务启动"
+      "seconds": 8,
+      "label": "等待 RTT 连接后四轮同步试转"
     }
   },
 
@@ -31,21 +31,35 @@
       "requires_probe": "JLink",
       "tool": "D:/JLink/JLinkRTTLogger.exe",
       "channel": 0,
-      "capture_seconds": 18,
+      "capture_seconds": 45,
       "overlap_with_host_test": false,
       "patterns": {
         "required": [
-          "[T2] wheel0 rpm=",
-          "pos_v="
+          "=== four-wheel spin (F6 sync)",
+          "spin sample rpm FL=",
+          "spin saw_rpm>0=1",
+          "spin SUMMARY pass_mask=0x0F",
+          "vel_miss=0/0/0/0",
+          "wheel0 id=0x01",
+          "wheel1 id=0x02",
+          "wheel2 id=0x03",
+          "wheel3 id=0x04",
+          "wheel0 id=0x01 rpm=0 pos=0.0 valid=1",
+          "wheel1 id=0x02 rpm=0 pos=",
+          "wheel2 id=0x03 rpm=0 pos=0.0 valid=1",
+          "wheel3 id=0x04 rpm=0 pos=",
+          "rx_ok="
         ],
         "required_any": [
-          "valid=1"
+          "primed valid FL=1 FR=1 RL=1 RR=1"
         ],
         "forbidden": [
           "HardFault",
-          "assert failed"
+          "assert failed",
+          "spin SUMMARY pass_mask=0x00 FAIL",
+          "spin saw_rpm>0=0"
         ],
-        "min_lines": 12
+        "min_lines": 20
       }
     }
   },

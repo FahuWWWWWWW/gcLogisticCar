@@ -95,6 +95,7 @@ option(GC_FOUR_WHEEL "日常四轮轮询（T2_BENCH_SINGLE_MOTOR=0）" ON)
 option(GC_FOUR_MOTOR_PROBE "上电四轮读参探测（T2_BENCH_SINGLE_MOTOR=0）" OFF)
 option(GC_MOTOR_DRIVE_TEST "上电四轮驱动自测 En/Vel/Stop（T2_BENCH_SINGLE_MOTOR=0）" OFF)
 option(GC_FOUR_MOTOR_MMCL_TEST "上电四轮 MMCL 同步试转（T4 专测，T2 延后轮询）" OFF)
+option(GC_CAN_SMOKE_SPIN "can-smoke：上电 F6 四轮同步试转并采样 S_VEL（T2 延后轮询）" OFF)
 option(GC_CHASSIS_YAW_CONTROL "上电 T4 姿态控制 500RPM（勿与 MMCL 测试同开）" OFF)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE)
 if(GC_EMM_API_TEST)
@@ -108,6 +109,10 @@ elseif(GC_FOUR_MOTOR_MMCL_TEST)
     target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
         T2_BENCH_SINGLE_MOTOR=0
         T4_CHASSIS_BENCH_SYNC_ON_BOOT=1)
+elseif(GC_CAN_SMOKE_SPIN)
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
+        T2_BENCH_SINGLE_MOTOR=0
+        T4_CHASSIS_BENCH_SPIN_ON_BOOT=1)
 elseif(GC_FOUR_MOTOR_PROBE)
     target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
         T2_BENCH_SINGLE_MOTOR=0
