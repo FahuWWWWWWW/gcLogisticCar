@@ -1,0 +1,39 @@
+#ifndef CHASSIS_DRIVE_H
+#define CHASSIS_DRIVE_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define CHASSIS_MOTOR_COUNT 4U
+#define CHASSIS_MOTOR_FL 0x01U
+#define CHASSIS_MOTOR_FR 0x02U
+#define CHASSIS_MOTOR_RL 0x03U
+#define CHASSIS_MOTOR_RR 0x04U
+
+#define CHASSIS_DEFAULT_ACC 50U /* Emm 加速度档 0~255 */
+
+/** 四轮地址表（FL, FR, RL, RR） */
+const uint8_t *Chassis_GetMotorIds(void);
+
+/** 麦轮 IK：vx/vy/wz (RPM) → 四轮线速度分量，再下发 */
+void Chassis_SetVelocity(float vx, float vy, float wz);
+
+void Chassis_EStop(void);
+
+/** 逐台 F3 使能/失能（运动前调用一次即可） */
+void Chassis_SetEnableAll(bool enable);
+
+/**
+ * 四轮同速同步：F6 缓存 + 广播 FF（本车实测可靠路径，手册 §4.7）
+ * @param rpm 四轮相同转速；方向由 dir_cw 指定（0=CW）
+ */
+void Chassis_DriveSyncSameRpm(uint16_t rpm, uint8_t dir_cw);
+
+/** 单电机速度（立即执行，snF=0） */
+void Chassis_DriveOne(uint8_t motor_id, uint8_t dir, uint16_t rpm, uint8_t acc);
+
+void Chassis_StopOne(uint8_t motor_id);
+
+uint16_t Chassis_AbsRpm(float v);
+
+#endif

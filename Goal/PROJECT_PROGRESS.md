@@ -1,7 +1,7 @@
 # 项目进度报告（Plan 对比实施）
 
 > **分析日期**：2025-01-23（代码状态审查与进度同步）
-> **上次更新**：2026-05-30（Emm API 矩阵已结案；台架电机 0x01 `can-emm-api` PASS）
+> **上次更新**：2026-05-31（T4 底盘台架集中；四轮 probe/顺序/MMCL workflow PASS）
 > **对比基准**：`Plan/` 国特攻关方案（docs/00–05 + 阶段时间线 W1–W10+）
 > **实施基准**：`Task/`、`Hostcode/`、`workflow/`、CubeMX/HAL 工程
 
@@ -14,10 +14,10 @@
 | 方案文档       | ✅ 完整（00–05 + 战术/标定） | 同仓 `Plan/`                                                                                  | 文档领先代码约 **1–2 个 Phase**                                      |
 | STM32 工程骨架 | 计划中的模块清单             | ✅ CubeMX + CMake + 9 Task 占位                                                               | **壳已搭好**                                                         |
 | 通讯链路       | USB-CDC + 全命令表           | ✅ 传输/会话稳定（6/6、DTR/LED）；❌ 未驱动执行                                               | **传输层 ~70%，命令执行 ~10%**                                       |
-| 底盘/里程计    | 00 文档 + Phase0 闭合 ≤5cm   | 🟡 T1 IMU + T2 **S_VEL/S_CPOS** + T3 FK **已接轮速**；T4 **MMCL 已实现**；**无互补滤波/闭合** | **台架单轮 API 已验；MMCL 麦轮 IK 已实现；整车四轮与 1×1m 闭合未做** |
+| 底盘/里程计    | 00 文档 + Phase0 闭合 ≤5cm   | 🟡 T1 IMU + T2 **S_VEL/S_CPOS** + T3 FK；T4 **drive+bench+IK**；**无互补滤波/闭合** | **四轮 workflow PASS（probe/顺序/MMCL）；1×1m 闭合未做** |
 | 路径/视觉/抓放 | 01–03 在 Pi+STM32 分工       | ❌ 无 `Hostcode/Vision` 等                                                                    | **上位机仅 Comm 验证**                                               |
 | 机械/展开      | 05 方案已定                  | ⚠️ 软件无展开状态机                                                                           | 依赖硬件队并行                                                       |
-| 自动化验证     | 未写在旧 Snapshot            | ✅ `pi-host-usb` / `imu-smoke` / **`can-emm-api`** PASS                                       | **CAN/Emm 矩阵已纳入门禁**                                           |
+| 自动化验证     | 未写在旧 Snapshot            | ✅ `can-emm-api` + **`can-four-motor-probe` / `can-motor-drive` / `can-four-motor-mmcl`** PASS | **底盘台架三门禁 2026-05-31**                                        |
 | 团队流程       | —                            | ✅ GitLab + `TEAM_DEVELOPMENT_GUIDE` + QA                                                     | 需按 Goal 节奏执行                                                   |
 
 **当前所处 Plan 阶段（估算）**：**Phase 0 后半**（CAN/Emm 台架联调已闭合，T4 MMCL 麦轮 IK 已实现）→ 正在向 **Phase 0 里程计指标**（互补滤波 + 1×1m 闭合）与 **Phase 1 入口**（`EVT_POSE` + `MOV_*` 真执行）推进。
@@ -163,7 +163,7 @@ Plan 假设链：  里程计可信 → 巡航可跑 → Pi 发 MOV_CRUISE_TO →
 ```
 
 1. **里程计缺 Plan 核心算法**：FK 已有，**互补滤波、残差打滑、1×1m 闭合** 未实现/未测。
-2. **台架 vs 整车**：`T2_BENCH_SINGLE_MOTOR=1` 仅验证 0x01；**0x02–0x04 接线 + MMCL 四轮** 未整车验收。
+2. **里程计指标**：四轮驱动 workflow 已 PASS；**互补滤波 + 1×1m 闭合 ≤5cm** 仍缺。
 3. **协议与执行解耦未完成**：`MOV_*` / `SYS_RESET_POSE` 仅 RTT 打印 + ACK，未进 `Queue_OdomCmd` / T4。
 4. **Pi 侧能力不平衡**：`Hostcode/Comm` 成熟，**无** Vision/Planning。
 5. **验证范围**：`can-emm-api` 证明 Emm 协议与 T2/T4 联调；**不能**替代 Phase0 闭合或 Phase1 巡航指标。
@@ -178,8 +178,8 @@ Plan 假设链：  里程计可信 → 巡航可跑 → Pi 发 MOV_CRUISE_TO →
 
 | #     | 工作项                                                                                    | 负责人 | 验收                          |
 | ----- | ----------------------------------------------------------------------------------------- | ------ | ----------------------------- |
-| **1** | 四轮接线：`T2_BENCH_SINGLE_MOTOR=0`，拨码 0x01–0x04，`can-smoke` 四轮 `valid=1`           | 底盘   | RTT `wheel0..3` 有转速        |
-| **2** | T4 低速试转：`T2_AUTO_SELFTEST_ON_BOOT=1` → `can-motor-drive` PASS                        | 底盘   | 四轮 En→30RPM→Stop            |
+| **1** | 日常固件 `GC_FOUR_WHEEL=ON` + `can-smoke` 四轮 `valid=1`                                    | 底盘   | RTT `wheel0..3` 有转速        |
+| **2** | ~~T2 自测~~ → **`can-motor-drive` / `can-four-motor-mmcl` / `can-four-motor-probe`**      | 底盘   | ✅ 2026-05-31 workflow PASS   |
 | **3** | T3 互补滤波 + 残差门限（Plan `03-fusion-algorithm.md`）                                   | 底盘   | RTT 手推/慢转 θ 与 enc 一致   |
 | **4** | **1×1m 方形闭合** 尺量 ≤5cm，QA 一篇                                                      | 底盘   | Phase0 里程计勾选             |
 | **5** | `pi_protocol_dispatch`：`MOV_VEL`/`MOV_STOP` → T4 `Chassis_SetVelocity` / `Chassis_EStop` | 通讯   | Pi 发 0x21 车动/停            |
@@ -261,6 +261,7 @@ Emm/CAN  ██████████████░░░░░░  ~70%  （
 
 | 日期       | 变更                                                                                                                                                                                                        |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-05-31 | **T4 重构**：`chassis_drive` / `chassis_bench`；台架迁出 T2；workflow 修 RTT 全文匹配 + 烧录后即采集；**`can-four-motor-probe` / `can-motor-drive` / `can-four-motor-mmcl` PASS** |
 | 2026-05-26 | 首版：对比 Plan vs gcLogisticCar 实施态，定义 P0–P2                                                                                                                                                         |
 | 2026-05-26 | T5：USB-CDC 会话/DTR/LED 联调闭环；`pi-host-usb` 6/6 稳定；QA 归纳 `USB-CDC-LED-SESSION-LESSONS.md`；模块 04 完成度 35%→45%                                                                                 |
 | 2026-05-26 | 执行器表：0x05 云台、0x06 升降、伸缩实车 Servo_F；VL53 先 1 后 4；无板载三 LED；§3.5 + §5 当前一周                                                                                                          |

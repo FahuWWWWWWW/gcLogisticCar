@@ -1,58 +1,87 @@
 /**
  * @file    T4_Chassis_Ctrl.c
- * @brief   T4_Chassis_Ctrl 任务实现（Emm 固件 + MMCL）
+ * @brief   T4 底盘任务：台架上电模式 + 航向 PID（日常 IK 见 chassis_drive）
  */
 
 #include "T4_Chassis_Ctrl.h"
+#include "chassis_drive.h"
+#include "chassis_bench.h"
+#include "pid_controller.h"
 #include "emm_api_test.h"
-#include "bsp_zdt_motor.h"
+#include "bsp_imu.h"
 #include "rtt_channel.h"
 #include "cmsis_os.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include <math.h>
 
-#define MOTOR_FL 0x01U
-#define MOTOR_FR 0x02U
-#define MOTOR_RL 0x03U
-#define MOTOR_RR 0x04U
+#ifndef T4_CHASSIS_YAW_ON_BOOT
+#define T4_CHASSIS_YAW_ON_BOOT 0
+#endif
 
-#define MOTOR_ACC 50U /* Emm: uint8_t 加速度 0~255 */
+#define YAW_CONTROL_FREQ_HZ 100U
+#define YAW_CONTROL_DT_S (1.0f / (float)YAW_CONTROL_FREQ_HZ)
 
-static uint16_t t4_abs_rpm(float v)
+#define YAW_PID_KP 8.0f
+#define YAW_PID_KI 0.1f
+#define YAW_PID_KD 0.5f
+#define YAW_PID_INTEGRAL_MAX 100.0f
+#define YAW_PID_OUTPUT_MAX 300.0f
+
+static volatile bool g_yaw_control_active = false;
+static float g_target_forward_speed = 0.0f;
+static float g_target_yaw = 0.0f;
+static PID_Controller_t g_yaw_pid;
+
+static float normalize_angle(float angle)
 {
-  float a = (v >= 0.0f) ? v : -v;
-  uint32_t r = (uint32_t)(a + 0.5f);
-  if (r > 5000U)
+  while (angle > 180.0f)
   {
-    r = 5000U;
+    angle -= 360.0f;
   }
-  return (uint16_t)r;
+  while (angle < -180.0f)
+  {
+    angle += 360.0f;
+  }
+  return angle;
 }
 
-void Chassis_SetVelocity(float vx, float vy, float wz)
+void Chassis_StartForwardWithYawControl(float target_speed, float target_yaw)
 {
-  float v_fl = vx - vy - wz;
-  float v_fr = vx + vy + wz;
-  float v_rl = vx + vy - wz;
-  float v_rr = vx - vy + wz;
+  Chassis_SetEnableAll(true);
+  osDelay(300);
 
-  Emm_V5_MMCL_Vel_Control(MOTOR_FL, (v_fl >= 0.0f) ? 0U : 1U, t4_abs_rpm(v_fl), MOTOR_ACC, false);
-  Emm_V5_MMCL_Vel_Control(MOTOR_FR, (v_fr >= 0.0f) ? 0U : 1U, t4_abs_rpm(v_fr), MOTOR_ACC, false);
-  Emm_V5_MMCL_Vel_Control(MOTOR_RL, (v_rl >= 0.0f) ? 0U : 1U, t4_abs_rpm(v_rl), MOTOR_ACC, false);
-  Emm_V5_MMCL_Vel_Control(MOTOR_RR, (v_rr >= 0.0f) ? 0U : 1U, t4_abs_rpm(v_rr), MOTOR_ACC, false);
-  Emm_V5_Multi_Motor_Cmd(0x00U);
+  RTT_LOG_T4("[T4] Starting yaw control (F3 En x4)\n");
+
+  g_target_forward_speed = target_speed;
+  g_target_yaw = normalize_angle(target_yaw);
+
+  PID_Init(&g_yaw_pid, YAW_PID_KP, YAW_PID_KI, YAW_PID_KD,
+           YAW_PID_INTEGRAL_MAX, YAW_PID_OUTPUT_MAX);
+  PID_SetTarget(&g_yaw_pid, g_target_yaw);
+
+  g_yaw_control_active = true;
+
+  RTT_LOG_T4("[T4] Yaw control started: speed=%.1f target_yaw=%.1f\n",
+             (double)target_speed, (double)target_yaw);
 }
 
-void Chassis_EStop(void)
+void Chassis_StopYawControl(void)
 {
-  Emm_V5_Stop_Now(MOTOR_FL, false);
-  Emm_V5_Stop_Now(MOTOR_FR, false);
-  Emm_V5_Stop_Now(MOTOR_RL, false);
-  Emm_V5_Stop_Now(MOTOR_RR, false);
+  g_yaw_control_active = false;
+  Chassis_SetVelocity(0.0f, 0.0f, 0.0f);
+  RTT_LOG_T4("[T4] Yaw control stopped\n");
+}
+
+bool Chassis_IsYawControlActive(void)
+{
+  return g_yaw_control_active;
 }
 
 void T4_Chassis_Ctrl_Task(void *argument)
 {
   (void)argument;
-  RTT_LOG_T4("[T4] Chassis idle (Emm MMCL)\n");
+  RTT_LOG_T4("[T4] Chassis task start\n");
 
 #if (T2_EMM_API_TEST_ON_BOOT != 0)
   osDelay(1500);
@@ -65,8 +94,6 @@ void T4_Chassis_Ctrl_Task(void *argument)
              (unsigned)g_emm_api_report.last_vel_rpm,
              (double)g_emm_api_report.last_pos_deg,
              (unsigned)g_emm_api_report.last_flag);
-  RTT_LOG_T4("[emm-api][T2] S_VEL rpm=%u\n", (unsigned)g_emm_api_report.last_vel_rpm);
-  RTT_LOG_T4("[emm-api][T2] S_CPOS deg=%.2f\n", (double)g_emm_api_report.last_pos_deg);
   EmmApiTest_T4_RunControlSuite(EMM_API_TEST_MOTOR_ID);
   RTT_LOG_T4("[emm-api] SUMMARY pass=0x%08lX fail=0x%08lX t2=%u t4=%u\n",
              (unsigned long)g_emm_api_report.pass_mask,
@@ -75,8 +102,62 @@ void T4_Chassis_Ctrl_Task(void *argument)
              (unsigned)g_emm_api_t4_ctrl_done);
 #endif
 
+#if (T4_CHASSIS_BENCH_PROBE_ON_BOOT != 0) || (T4_CHASSIS_BENCH_SEQ_ON_BOOT != 0) || \
+    (T4_CHASSIS_BENCH_SYNC_ON_BOOT != 0)
+  RTT_LOG_T4("[T4] bench wait %ums (RTT settle)\n", (unsigned)T4_CHASSIS_BENCH_BOOT_DELAY_MS);
+  osDelay(T4_CHASSIS_BENCH_BOOT_DELAY_MS);
+  Chassis_Bench_RunBoot();
+#endif
+
+#if (T4_CHASSIS_YAW_ON_BOOT != 0)
+  RTT_LOG_T4("[T4] Waiting for IMU ready...\n");
+  while (!BSP_IMU_IsLinkOk())
+  {
+    osDelay(100);
+  }
+  RTT_LOG_T4("[T4] IMU ready\n");
+
+  osDelay(500);
+  Chassis_StartForwardWithYawControl(500.0f, 0.0f);
+
+  TickType_t last_wake_time = xTaskGetTickCount();
+  const TickType_t period_ticks = pdMS_TO_TICKS(1000U / YAW_CONTROL_FREQ_HZ);
+  IMU_Data_t imu_data;
+  uint32_t loop_count = 0;
+
   for (;;)
   {
-    osDelay(10);
+    vTaskDelayUntil(&last_wake_time, period_ticks);
+
+    if (!g_yaw_control_active)
+    {
+      continue;
+    }
+
+    if (!BSP_IMU_GetData(&imu_data) || !imu_data.valid)
+    {
+      continue;
+    }
+
+    float current_yaw = normalize_angle(imu_data.yaw_deg_cont);
+    float wz_correction = PID_Calculate(&g_yaw_pid, current_yaw, YAW_CONTROL_DT_S);
+
+    Chassis_SetVelocity(g_target_forward_speed, 0.0f, wz_correction);
+
+    loop_count++;
+    if (loop_count >= YAW_CONTROL_FREQ_HZ)
+    {
+      loop_count = 0;
+      float yaw_error = normalize_angle(g_target_yaw - current_yaw);
+      RTT_LOG_T4("[T4] yaw=%.2f target=%.2f err=%.2f wz=%.1f\n",
+                 (double)current_yaw, (double)g_target_yaw,
+                 (double)yaw_error, (double)wz_correction);
+    }
   }
+#else
+  for (;;)
+  {
+    osDelay(1000);
+  }
+#endif
 }

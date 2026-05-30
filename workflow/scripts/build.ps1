@@ -5,7 +5,9 @@ param(
     [switch]$Clean,
     [switch]$EmmApiTest,
     [switch]$FourMotorProbe,
-    [switch]$MotorDriveTest
+    [switch]$MotorDriveTest,
+    [switch]$FourMotorMmclTest,
+    [switch]$ChassisYawControl
 )
 
 # CMake/ninja 常把进度写到 stderr；Stop 会误判为失败
@@ -30,16 +32,22 @@ try {
     }
 
     if ($EmmApiTest) {
-        & cmake --preset $Preset -DGC_EMM_API_TEST=ON -DGC_FOUR_MOTOR_PROBE=OFF -DGC_MOTOR_DRIVE_TEST=OFF -DGC_FOUR_WHEEL=OFF
+        & cmake --preset $Preset -DGC_EMM_API_TEST=ON -DGC_FOUR_MOTOR_PROBE=OFF -DGC_MOTOR_DRIVE_TEST=OFF -DGC_FOUR_WHEEL=OFF -DGC_FOUR_MOTOR_MMCL_TEST=OFF -DGC_CHASSIS_YAW_CONTROL=OFF
     }
     elseif ($FourMotorProbe) {
-        & cmake --preset $Preset -DGC_FOUR_MOTOR_PROBE=ON -DGC_EMM_API_TEST=OFF -DGC_MOTOR_DRIVE_TEST=OFF -DGC_FOUR_WHEEL=OFF
+        & cmake --preset $Preset -DGC_FOUR_MOTOR_PROBE=ON -DGC_EMM_API_TEST=OFF -DGC_MOTOR_DRIVE_TEST=OFF -DGC_FOUR_WHEEL=OFF -DGC_FOUR_MOTOR_MMCL_TEST=OFF -DGC_CHASSIS_YAW_CONTROL=OFF
     }
     elseif ($MotorDriveTest) {
-        & cmake --preset $Preset -DGC_MOTOR_DRIVE_TEST=ON -DGC_EMM_API_TEST=OFF -DGC_FOUR_MOTOR_PROBE=OFF -DGC_FOUR_WHEEL=OFF
+        & cmake --preset $Preset -DGC_MOTOR_DRIVE_TEST=ON -DGC_EMM_API_TEST=OFF -DGC_FOUR_MOTOR_PROBE=OFF -DGC_FOUR_WHEEL=OFF -DGC_FOUR_MOTOR_MMCL_TEST=OFF -DGC_CHASSIS_YAW_CONTROL=OFF
+    }
+    elseif ($FourMotorMmclTest) {
+        & cmake --preset $Preset -DGC_FOUR_MOTOR_MMCL_TEST=ON -DGC_EMM_API_TEST=OFF -DGC_FOUR_MOTOR_PROBE=OFF -DGC_MOTOR_DRIVE_TEST=OFF -DGC_FOUR_WHEEL=OFF -DGC_CHASSIS_YAW_CONTROL=OFF
+    }
+    elseif ($ChassisYawControl) {
+        & cmake --preset $Preset -DGC_CHASSIS_YAW_CONTROL=ON -DGC_EMM_API_TEST=OFF -DGC_FOUR_MOTOR_PROBE=OFF -DGC_MOTOR_DRIVE_TEST=OFF -DGC_FOUR_WHEEL=OFF -DGC_FOUR_MOTOR_MMCL_TEST=OFF
     }
     else {
-        & cmake --preset $Preset -DGC_EMM_API_TEST=OFF -DGC_FOUR_MOTOR_PROBE=OFF -DGC_MOTOR_DRIVE_TEST=OFF -DGC_FOUR_WHEEL=ON
+        & cmake --preset $Preset -DGC_EMM_API_TEST=OFF -DGC_FOUR_MOTOR_PROBE=OFF -DGC_MOTOR_DRIVE_TEST=OFF -DGC_FOUR_WHEEL=ON -DGC_FOUR_MOTOR_MMCL_TEST=OFF -DGC_CHASSIS_YAW_CONTROL=OFF
     }
     if ((Get-BuildExitCode) -ne 0) {
         exit 1

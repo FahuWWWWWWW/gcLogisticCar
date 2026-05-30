@@ -200,18 +200,22 @@ function Test-WfLogPatterns {
     $checks = [System.Collections.ArrayList]@()
     $pass = $true
 
+    # 使用 [regex]::IsMatch 扫描全文；PowerShell -match 对多行字符串默认只查首行
     foreach ($pat in @($PatternBlock.required)) {
-        $hit = $Text -match [regex]::Escape([string]$pat)
+        $esc = [regex]::Escape([string]$pat)
+        $hit = [regex]::IsMatch($Text, $esc)
         [void]$checks.Add([ordered]@{ pattern = $pat; type = 'required'; pass = $hit })
         if (-not $hit) { $pass = $false }
     }
     foreach ($pat in @($PatternBlock.required_any)) {
-        $hit = $Text -match [regex]::Escape([string]$pat)
+        $esc = [regex]::Escape([string]$pat)
+        $hit = [regex]::IsMatch($Text, $esc)
         [void]$checks.Add([ordered]@{ pattern = $pat; type = 'required_any'; pass = $hit })
         if (-not $hit) { $pass = $false }
     }
     foreach ($pat in @($PatternBlock.forbidden)) {
-        $hit = $Text -match [regex]::Escape([string]$pat)
+        $esc = [regex]::Escape([string]$pat)
+        $hit = [regex]::IsMatch($Text, $esc)
         [void]$checks.Add([ordered]@{ pattern = $pat; type = 'forbidden'; pass = (-not $hit) })
         if ($hit) { $pass = $false }
     }
@@ -435,10 +439,14 @@ function Invoke-WorkflowVerification {
         $emmApi = ($cfg.pipeline.build.emm_api_test -eq $true)
         $fourProbe = ($cfg.pipeline.build.four_motor_probe -eq $true)
         $motorDrive = ($cfg.pipeline.build.motor_drive_test -eq $true)
+        $fourMmcl = ($cfg.pipeline.build.four_motor_mmcl_test -eq $true)
+        $chassisYaw = ($cfg.pipeline.build.chassis_yaw_control -eq $true)
         $buildArgs = @{ Preset = $Preset }
         if ($emmApi) { $buildArgs['EmmApiTest'] = $true }
         if ($fourProbe) { $buildArgs['FourMotorProbe'] = $true }
         if ($motorDrive) { $buildArgs['MotorDriveTest'] = $true }
+        if ($fourMmcl) { $buildArgs['FourMotorMmclTest'] = $true }
+        if ($chassisYaw) { $buildArgs['ChassisYawControl'] = $true }
         $exit = Invoke-WfCommand -Label "cmake preset: $Preset" -Block {
             & (Join-Path $scriptsRoot 'build.ps1') @buildArgs 2>&1 | Out-Host
         }
@@ -491,21 +499,13 @@ function Invoke-WorkflowVerification {
         Write-WfOk '烧录完成'
     }
 
-    # ---  settle（USB/外设枚举等待）---
+    # --- 主机侧测试 + 可选 RTT ---
     $settleSec = $SettleSeconds
     if ($settleSec -lt 0) {
         $settleSec = if ($cfg.pipeline.settle.seconds) { [int]$cfg.pipeline.settle.seconds } else { 0 }
     }
-    if ($cfg.pipeline.settle.enabled -ne $false -and $settleSec -gt 0) {
-        $phaseIdx++
-        $settleLabel = if ($cfg.pipeline.settle.label) { $cfg.pipeline.settle.label } else { '外设就绪等待' }
-        Write-WfPhase -Index $phaseIdx -Total $phaseTotal -Name $settleLabel
-        Write-WfInfo "等待 ${settleSec}s ..."
-        Start-Sleep -Seconds $settleSec
-        Add-WfStep 'settle' $true "${settleSec}s"
-    }
+    if ($cfg.pipeline.settle.enabled -eq $false) { $settleSec = 0 }
 
-    # --- 主机侧测试 + 可选 RTT ---
     $rttOk = $true
     $rttDetail = 'skipped'
     $hostLog = Join-Path $logDir "$($cfg.host_test.log_name)-$timestamp.log"
@@ -567,15 +567,29 @@ function Invoke-WorkflowVerification {
         if ($rttWanted -and -not $rttCanRun) { $rttDetail = "skipped requires $($rttCfg.requires_probe)" }
     } elseif ($rttCanRun) {
         $phaseIdx++
+        $settleLabel = if ($cfg.pipeline.settle.label) { $cfg.pipeline.settle.label } else { 'RTT 连接与台架窗口' }
         Write-WfPhase -Index $phaseIdx -Total $phaseTotal -Name 'RTT 日志采集与模式终检'
         $rttStdout = Join-Path $logDir "rtt-$($cfg.id)-$timestamp.log"
+        $seggerDefault = Join-Path $env:APPDATA 'SEGGER\RTTLogger_Channel_Terminal.log'
+        if (Test-Path -LiteralPath $seggerDefault) {
+            Remove-Item -LiteralPath $seggerDefault -Force -ErrorAction SilentlyContinue
+        }
         $rttSession = Start-WfRttCapture -Device $p.Device -Speed $p.JlinkSpeed -Channel $rttChannel `
             -ToolPath $rttTool -StdoutLog $rttStdout
         if (-not $rttSession.Started) {
             $rttOk = $false
             $rttDetail = $rttSession.Detail
         } else {
-            Start-Sleep -Seconds $captureSec
+            if ($settleSec -gt 0) {
+                Write-WfInfo "${settleLabel}：采集中等待 ${settleSec}s ..."
+                Start-Sleep -Seconds $settleSec
+                Add-WfStep 'settle' $true "${settleSec}s (during RTT)"
+            } else {
+                Add-WfStep 'settle' $true 'skipped'
+            }
+            $remainCap = [Math]::Max(5, $captureSec - $settleSec)
+            Write-WfInfo "继续采集 RTT ${remainCap}s ..."
+            Start-Sleep -Seconds $remainCap
             Stop-WfRttCapture -Process $rttSession.Process
             $merged = Merge-WfRttLogs -Paths @($rttStdout) -LogDir $logDir -Timestamp $timestamp
             if ($rttCfg.patterns) {
@@ -583,9 +597,18 @@ function Invoke-WorkflowVerification {
                 $rttOk = $rttResult.pass
                 $rttDetail = $rttResult.detail
                 $script:WfReport.rtt_checks = $rttResult.checks
+                $script:WfReport.rtt_log = $merged.SeggerCopy
             }
         }
     } else {
+        if ($cfg.pipeline.settle.enabled -ne $false -and $settleSec -gt 0) {
+            $phaseIdx++
+            $settleLabel = if ($cfg.pipeline.settle.label) { $cfg.pipeline.settle.label } else { '外设就绪等待' }
+            Write-WfPhase -Index $phaseIdx -Total $phaseTotal -Name $settleLabel
+            Write-WfInfo "等待 ${settleSec}s ..."
+            Start-Sleep -Seconds $settleSec
+            Add-WfStep 'settle' $true "${settleSec}s"
+        }
         if ($SkipHostTest -or $cfg.host_test.enabled -ne $true) {
             Add-WfStep 'host_test' $true 'skipped'
         }

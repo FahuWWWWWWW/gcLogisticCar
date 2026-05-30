@@ -42,10 +42,12 @@
 | `imu-smoke` | IMU **链路**：`IMU ok`、`valid=1`、`rxB>0` |
 | `imu-rotate` | 调用 `imu-rotate-verify.ps1`（**角度**变化，约 90°） |
 | `can-smoke` | CAN **500k**：T2 轮询读速、`wheel0 valid=1` |
-| `can-motor-drive` | T2 上电自测 `En/Vel/Stop`（需 `T2_AUTO_SELFTEST_ON_BOOT=1` 编译） |
-| `can-smoke-tx` | 仅 **CAN 发送**（无应答节点时用） |
-| `can-emm-api` | Emm API 矩阵（`GC_EMM_API_TEST=ON` 编译） |
-| `can-motor-drive` | T2 上电 En/Vel/Stop 自测 |
+| `can-four-motor-probe` | T4 四轮读参 VBUS/FLAG/VEL/CPOS |
+| `can-four-motor-mmcl` | T4 MMCL 试转 + **F6+FF 回退**（推荐同步路径验收） |
+| `can-motor-drive` | T4 四轮顺序 En/Vel/Stop |
+| `chassis-yaw-control` | T4 航向 PID + 500RPM 直行 |
+
+RTT 采集：烧录后立即启动 Logger，settle 秒数在采集中等待（与 T4 台架 6s 延迟对齐）。日志全文匹配使用 `[regex]::IsMatch`（非 PowerShell `-match` 首行限制）。
 
 新增 Profile 前：在 `Hostcode/<模块>/VERIFICATION.md` 写好验证手段，见 `Hostcode/HOST_VERIFICATION_GUIDE.md`。
 

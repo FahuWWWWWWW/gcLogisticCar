@@ -1,0 +1,56 @@
+{
+  "_comment": "四轮 MMCL(0xAA) 同步试转；编译 -DGC_FOUR_MOTOR_MMCL_TEST=ON",
+  "id": "can-four-motor-mmcl",
+  "title": "四轮 MMCL 同步驱动验证",
+  "description": "MMCL En+F6×4 广播试转 30RPM，读四轮 peak_rpm；RTT Terminal 5",
+  "version": 1,
+
+  "target": {
+    "elf": "build/{preset}/gcLogisticCar.elf",
+    "device": "STM32F407VE",
+    "jlink_speed": 4000
+  },
+
+  "pipeline": {
+    "build": { "enabled": true, "four_motor_mmcl_test": true },
+    "flash": { "enabled": true },
+    "settle": {
+      "enabled": true,
+      "seconds": 5,
+      "label": "等待 RTT 后跑 MMCL 四轮同步试转"
+    }
+  },
+
+  "host_test": {
+    "enabled": false
+  },
+
+  "observability": {
+    "rtt": {
+      "enabled": true,
+      "requires_probe": "JLink",
+      "tool": "D:/JLink/JLinkRTTLogger.exe",
+      "channel": 0,
+      "capture_seconds": 40,
+      "overlap_with_host_test": false,
+      "patterns": {
+        "required": [
+          "fallback SUMMARY pass_mask=0x0F PASS"
+        ],
+        "required_any": [],
+        "forbidden": [
+          "HardFault",
+          "assert failed",
+          "MMCL test SUMMARY pass_mask=0x00 FAIL"
+        ],
+        "min_lines": 15
+      }
+    }
+  },
+
+  "debug_launch": {
+    "JLink": "gcLogisticCar: Debug (J-Link)",
+    "STLink": "gcLogisticCar: Debug (ST-Link)",
+    "DAPLink": "gcLogisticCar: Debug (DAPLink)"
+  }
+}

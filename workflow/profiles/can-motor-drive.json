@@ -16,7 +16,7 @@
     "flash": { "enabled": true },
     "settle": {
       "enabled": true,
-      "seconds": 2,
+      "seconds": 5,
       "label": "等待 RTT 连接后跑四轮自测"
     }
   },
@@ -31,12 +31,12 @@
       "requires_probe": "JLink",
       "tool": "D:/JLink/JLinkRTTLogger.exe",
       "channel": 0,
-      "capture_seconds": 35,
+      "capture_seconds": 45,
       "overlap_with_host_test": false,
       "patterns": {
         "required": [
           "=== four-motor drive selftest",
-          "[T2] selftest PASS",
+          "bench seq PASS",
           "pass_mask=0x0F",
           "saw_rpm>0=1"
         ],
@@ -44,7 +44,7 @@
         "forbidden": [
           "HardFault",
           "assert failed",
-          "selftest FAIL"
+          "bench seq FAIL"
         ],
         "min_lines": 12
       }
