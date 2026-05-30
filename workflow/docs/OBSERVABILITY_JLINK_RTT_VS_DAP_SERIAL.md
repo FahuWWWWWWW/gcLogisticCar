@@ -44,7 +44,7 @@
 |------|----------------------|-------------------------|
 | 线缆 | 拖线限制移动距离，**不适合跟车 3 m** | **无线 DAP + 笔记本 COM**，跟车友好 |
 | 烧录 | 需近 PC 或长 SWD 线 | **OpenOCD CMSISDAP 已验证** |
-| 日志 | 运动中 RTT 偶发掉线（线晃、无线 SWD 更差） | **串口日志已验证**（T1/T2/T3 连续） |
+| 日志 | 运动中 RTT 偶发掉线（**DAP↔PC 2.4G 抖动**，MCU 侧 SWD 有线不断） | **串口日志已验证**（T1/T2/T3 连续） |
 | 协议 | Pi 常用板载 **USB CDC**，与 J-Link 物理口不同 | CDC 可给 Pi，**COM 专用于 MCU 日志** 需规划是否复用 |
 | 闭环调试 | 适合在台架先调通 `MOV_VEL` | 适合 **field 复现** 整条 3 m 任务 |
 
@@ -116,16 +116,40 @@
 | M3 | 固件默认关 USART1 镜像，USART1 释放 | 日志仅 RTT 路径仍完整 |
 | M4 | （可选）J-Link RTT Viewer attach 到 OpenOCD 会话 | 现场一个 Viewer 窗口 |
 
-### 4.4 OpenOCD RTT 参考命令（STM32F407，控制块地址以 map 文件为准）
+### 4.4 无线 DAP 架构（已确认）
+
+| 项 | 结论 |
+|----|------|
+| 无线段 | **2.4G 私有协议**，PC 为 **USB 接收器**；非 Wi-Fi |
+| SWD | **MCU↔DAP 有线**；抖动在 **DAP↔PC**，跟车时 SWD 线不断 |
+| 串口桥 | 最高 **1 Mbps**，波特率可调；现场可升速减负（与 RTT 路线无关） |
+| OpenOCD | 建议 **adapter speed 1000**（1 MHz）；接受偶发丢行 |
+| RTT 控制块 | `arm-none-eabi-nm build/Debug/gcLogisticCar.elf` → **`_SEGGER_RTT` ≈ 0x20007288** |
+
+**M1 验证顺序（脚本化）**
+
+1. **先烧录当前 ELF**：`.\workflow\scripts\openocd-flash.ps1 -Interface CMSISDAP`（旧固件时 RTT 控制块为全 0，仅串口有日志）  
+2. `.\workflow\scripts\openocd-dap-attach-test.ps1 -Attempts 10 -SpeedKHz 1000` — attach 稳定  
+3. `.\workflow\scripts\openocd-dap-rtt-capture.ps1 -Seconds 45` — 目标**运行中** attach，TCP 19021，含 `[T2]`  
+4. 与 COM26 串口对照；报告见 [`DAP_M1_VERIFY_REPORT.md`](DAP_M1_VERIFY_REPORT.md)  
+
+**注意**：勿在 RTT 采集脚本中使用 `reset halt`；`rtt server start` 会阻塞，不能在其后追加 `resume`。
+
+跟车 field：**串口日志为主、RTT 为辅**；台架/近距可优先 RTT 多 Terminal。
+
+### 4.5 OpenOCD RTT 参考命令（STM32F407）
 
 ```text
-# 在 OpenOCD telink / init 之后（示例，地址需用 arm-none-eabi-nm 查 _SEGGER_RTT）
-rtt setup 0x20000000 0x10000 "SEGGER RTT"
+adapter speed 1000
+init
+reset init
+rtt setup 0x20007288 0x20000 "SEGGER RTT"
 rtt start
-rtt server start 19021 0
+rtt polling_interval 20
+resume
 ```
 
-然后用 RTT Viewer 连接 Existing Session，或 `telnet localhost 19021`。
+或 `rtt server start 19021 0` 后 RTT Viewer / telnet。地址以当前 ELF 的 `_SEGGER_RTT` 为准。
 
 ---
 
@@ -142,3 +166,4 @@ rtt server start 19021 0
 | 日期 | 说明 |
 |------|------|
 | 2026-05-31 | 初版：场景选型 + RTT-over-SWD 演进路线 |
+| 2026-05-26 | 2.4G 无线 DAP 参数 + M1 脚本（attach / rtt capture） |
