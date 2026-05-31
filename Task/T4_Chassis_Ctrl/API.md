@@ -171,10 +171,12 @@ static void my_drive_task(void *arg)
 | 宏（示例） | 含义 |
 |------------|------|
 | `T4_SQUARE_LEG_RPM` | 直行 28 RPM |
-| `T4_SQUARE_TURN_WZ_RPM` | 转弯 42 RPM |
-| `T4_SQUARE_LEG_MS` | 每边 1800 ms |
-| `T4_SQUARE_TURN_MAX_MS` | 每转最长 1600 ms |
-| `T4_SQUARE_BOOT_DELAY_MS` | 零点完成后延时，便于 RTT |
+| `T4_SQUARE_TURN_WZ_RPM` | 转弯粗调 44 RPM；末段比例细调 |
+| `T4_SQUARE_LEG_MS` | 每边 1700 ms |
+| `T4_SQUARE_TURN_MAX_MS` | 每转最长 1700 ms |
+| `T4_SQUARE_YAW_TOL_DEG` | 转角到位 2° |
+| `T4_SQUARE_PAUSE_MS` | 段间停 120 ms，抑制转弯惯性 |
+| `T4_SQUARE_BOOT_DELAY_MS` | 上电延时 2.8 s（T1 零点 + RTT） |
 
 ```c
 #include "chassis_square_path.h"
@@ -185,7 +187,7 @@ Chassis_SquarePath_Run();     /* 跑完约 13.6 s 后返回 */
 Chassis_SetVelocity(0, 0, 0);
 ```
 
-上电自动：`-DGC_CHASSIS_SQUARE_PATH=ON`，Profile `chassis-square-field`。T4 会先等 IMU 零点再延时启动。
+上电自动：`-DGC_CHASSIS_SQUARE_PATH=ON`，Profile `chassis-square-field`。T4 在 `boot delay` 内由 T1 完成 sw-zero，再跑方形。
 
 RTT 关键字：`square path start`、`square legN`、`square turnN`、`settled=1`。
 

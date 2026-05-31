@@ -1,5 +1,5 @@
 {
-  "_comment": "小场地 10s 方形：4×2s 直行 + 4×0.5s 陀螺仪转角，leg=22RPM",
+  "_comment": "小场地方形：28RPM/1700ms 边 + 44RPM 转弯，RTT 须烧录后立即采",
   "id": "chassis-square-field",
   "title": "底盘方形路径 · DAP 烧录",
   "description": "GC_CHASSIS_SQUARE_PATH；RTT 见 [T4] square leg/turn",
@@ -14,7 +14,7 @@
   "pipeline": {
     "build": { "enabled": true, "chassis_square_path": true },
     "flash": { "enabled": true, "adapter_speed_khz": 1000 },
-    "settle": { "enabled": true, "seconds": 3, "label": "烧录后静止等待 IMU 零点" }
+    "settle": { "enabled": false, "seconds": 0, "label": "烧录后立即 RTT（零点在 T4 boot delay 内完成）" }
   },
 
   "host_test": { "enabled": false },
@@ -26,8 +26,8 @@
       "backend": "openocd-rtt",
       "speed_khz": 1000,
       "rtt_port": 19021,
-      "connect_delay_sec": 4,
-      "capture_seconds": 25,
+      "connect_delay_sec": 3,
+      "capture_seconds": 50,
       "overlap_with_host_test": false,
       "patterns": {
         "required": [

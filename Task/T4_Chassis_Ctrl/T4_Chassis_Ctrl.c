@@ -16,8 +16,6 @@
 #include "task.h"
 #include <math.h>
 
-extern BSP_IMU_Dbg_t g_bsp_imu_dbg;
-
 #ifndef T4_CHASSIS_YAW_ON_BOOT
 #define T4_CHASSIS_YAW_ON_BOOT 0
 #endif
@@ -134,32 +132,10 @@ void T4_Chassis_Ctrl_Task(void *argument)
 #endif
 
 #if (T4_CHASSIS_SQUARE_ON_BOOT != 0)
-  RTT_LOG_T4("[T4] Waiting for IMU sw-zero (keep chassis still)...\n");
-  {
-    uint32_t z_ms = 0U;
-    IMU_SwZeroState_t zst = IMU_SW_ZERO_IDLE;
-    while (z_ms < 12000U)
-    {
-      zst = BSP_IMU_GetSoftwareZeroState();
-      if ((zst == IMU_SW_ZERO_DONE) || (g_bsp_imu_dbg.boot_zero_done != 0U))
-      {
-        break;
-      }
-      if (zst == IMU_SW_ZERO_FAILED)
-      {
-        break;
-      }
-      osDelay(50);
-      z_ms += 50U;
-    }
-    RTT_LOG_T4("[T4] IMU sw-zero wait %ums state=%u boot_done=%u\n",
-               (unsigned)z_ms, (unsigned)zst,
-               (unsigned)g_bsp_imu_dbg.boot_zero_done);
-  }
 #ifndef T4_SQUARE_BOOT_DELAY_MS
 #define T4_SQUARE_BOOT_DELAY_MS 3500U
 #endif
-  RTT_LOG_T4("[T4] square boot delay %ums (RTT attach)\n",
+  RTT_LOG_T4("[T4] square boot delay %ums (keep still, T1 sw-zero)\n",
              (unsigned)T4_SQUARE_BOOT_DELAY_MS);
   osDelay(T4_SQUARE_BOOT_DELAY_MS);
   Chassis_SquarePath_Run();

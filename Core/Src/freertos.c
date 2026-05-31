@@ -88,7 +88,7 @@ const osThreadAttr_t T3_Odometry_attributes = {
 osThreadId_t T4_Chassis_CtrlHandle;
 const osThreadAttr_t T4_Chassis_Ctrl_attributes = {
     .name = "T4_Chassis_Ctrl",
-    .stack_size = 256 * 4,
+    .stack_size = 512 * 4,
     .priority = (osPriority_t)osPriorityNormal,
 };
 /* Definitions for T6_Arm_Ctrl */

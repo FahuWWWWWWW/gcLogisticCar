@@ -24,10 +24,16 @@
 #define T4_SQUARE_TURN_MAX_MS 1600U
 #endif
 #ifndef T4_SQUARE_YAW_TOL_DEG
-#define T4_SQUARE_YAW_TOL_DEG 4.0f
+#define T4_SQUARE_YAW_TOL_DEG 2.0f
+#endif
+#ifndef T4_SQUARE_TURN_FINE_DEG
+#define T4_SQUARE_TURN_FINE_DEG 10.0f
+#endif
+#ifndef T4_SQUARE_TURN_FINE_WZ_MIN
+#define T4_SQUARE_TURN_FINE_WZ_MIN 14.0f
 #endif
 #ifndef T4_SQUARE_PAUSE_MS
-#define T4_SQUARE_PAUSE_MS 0U
+#define T4_SQUARE_PAUSE_MS 120U
 #endif
 #ifndef T4_CHASSIS_WZ_SIGN
 #define T4_CHASSIS_WZ_SIGN 1.0f
@@ -36,11 +42,12 @@
 #define SQUARE_CTRL_HZ 100U
 #define SQUARE_CTRL_DT_S (1.0f / (float)SQUARE_CTRL_HZ)
 
-#define SQUARE_YAW_KP 4.0f
-#define SQUARE_YAW_KI 0.02f
-#define SQUARE_YAW_KD 0.3f
-#define SQUARE_YAW_I_MAX 30.0f
-#define SQUARE_YAW_OUT_MAX 50.0f
+#define SQUARE_YAW_KP 3.5f
+#define SQUARE_YAW_KI 0.015f
+#define SQUARE_YAW_KD 0.08f
+#define SQUARE_YAW_I_MAX 20.0f
+#define SQUARE_YAW_OUT_MAX 35.0f
+#define SQUARE_LEG_WZ_DEADBAND_DEG 0.8f
 
 static float square_normalize_angle(float angle)
 {
@@ -72,6 +79,36 @@ static void square_delay_ms(uint32_t ms)
   osDelay(ms);
 }
 
+static void square_pid_seed(PID_Controller_t *pid, float target_yaw, float yaw_now)
+{
+  float err = square_normalize_angle(target_yaw - yaw_now);
+  pid->prev_error = err;
+  pid->integral = 0.0f;
+}
+
+static float square_turn_wz_rpm(float err_deg)
+{
+  float aerr = fabsf(err_deg);
+
+  if (aerr <= T4_SQUARE_YAW_TOL_DEG)
+  {
+    return 0.0f;
+  }
+  if (aerr > T4_SQUARE_TURN_FINE_DEG)
+  {
+    return (err_deg > 0.0f) ? T4_SQUARE_TURN_WZ_RPM : -T4_SQUARE_TURN_WZ_RPM;
+  }
+
+  {
+    float wz = T4_SQUARE_TURN_WZ_RPM * (aerr / T4_SQUARE_TURN_FINE_DEG);
+    if (wz < T4_SQUARE_TURN_FINE_WZ_MIN)
+    {
+      wz = T4_SQUARE_TURN_FINE_WZ_MIN;
+    }
+    return (err_deg > 0.0f) ? wz : -wz;
+  }
+}
+
 static void square_run_leg(uint8_t leg_idx, float target_yaw, uint32_t duration_ms)
 {
   PID_Controller_t pid;
@@ -84,6 +121,7 @@ static void square_run_leg(uint8_t leg_idx, float target_yaw, uint32_t duration_
   PID_Init(&pid, SQUARE_YAW_KP, SQUARE_YAW_KI, SQUARE_YAW_KD,
            SQUARE_YAW_I_MAX, SQUARE_YAW_OUT_MAX);
   PID_SetTarget(&pid, target_yaw);
+  square_pid_seed(&pid, target_yaw, yaw_start);
 
   RTT_LOG_T4("[T4] square leg%u target_yaw=%.1f rpm=%.0f ms=%u yaw_start=%.2f\n",
              (unsigned)leg_idx, (double)target_yaw, (double)T4_SQUARE_LEG_RPM,
@@ -95,7 +133,11 @@ static void square_run_leg(uint8_t leg_idx, float target_yaw, uint32_t duration_
     if (square_get_yaw(&yaw))
     {
       float err = square_normalize_angle(target_yaw - yaw);
-      float wz = PID_CalculateError(&pid, err, SQUARE_CTRL_DT_S) * T4_CHASSIS_WZ_SIGN;
+      float wz = 0.0f;
+      if (fabsf(err) > SQUARE_LEG_WZ_DEADBAND_DEG)
+      {
+        wz = PID_CalculateError(&pid, err, SQUARE_CTRL_DT_S) * T4_CHASSIS_WZ_SIGN;
+      }
       Chassis_SetVelocity(T4_SQUARE_LEG_RPM, 0.0f, wz);
     }
     osDelay(period_ms);
@@ -143,8 +185,8 @@ static void square_run_turn(uint8_t turn_idx, float target_yaw, uint32_t max_ms)
     }
 
     {
-      float wz = (err > 0.0f) ? T4_SQUARE_TURN_WZ_RPM : -T4_SQUARE_TURN_WZ_RPM;
-      Chassis_SetVelocity(0.0f, 0.0f, wz * T4_CHASSIS_WZ_SIGN);
+      float wz = square_turn_wz_rpm(err) * T4_CHASSIS_WZ_SIGN;
+      Chassis_SetVelocity(0.0f, 0.0f, wz);
     }
 
     osDelay(period_ms);
