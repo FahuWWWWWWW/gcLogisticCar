@@ -1,0 +1,52 @@
+{
+  "_comment": "小场地 10s 方形：4×2s 直行 + 4×0.5s 陀螺仪转角，leg=22RPM",
+  "id": "chassis-square-field",
+  "title": "底盘方形路径 · DAP 烧录",
+  "description": "GC_CHASSIS_SQUARE_PATH；RTT 见 [T4] square leg/turn",
+  "version": 1,
+
+  "target": {
+    "elf": "build/{preset}/gcLogisticCar.elf",
+    "device": "STM32F407VE",
+    "jlink_speed": 4000
+  },
+
+  "pipeline": {
+    "build": { "enabled": true, "chassis_square_path": true },
+    "flash": { "enabled": true, "adapter_speed_khz": 1000 },
+    "settle": { "enabled": true, "seconds": 3, "label": "烧录后静止等待 IMU 零点" }
+  },
+
+  "host_test": { "enabled": false },
+
+  "observability": {
+    "rtt": {
+      "enabled": true,
+      "requires_probe": "DAPLink",
+      "backend": "openocd-rtt",
+      "speed_khz": 1000,
+      "rtt_port": 19021,
+      "connect_delay_sec": 4,
+      "capture_seconds": 25,
+      "overlap_with_host_test": false,
+      "patterns": {
+        "required": [
+          "[T4] Chassis task start",
+          "[T4] IMU ready",
+          "[T4] square path start",
+          "[T4] square leg1"
+        ],
+        "required_any": [
+          "[T4] square turn",
+          "square path complete"
+        ],
+        "forbidden": ["HardFault", "assert failed", "Bus-Off"],
+        "min_lines": 10
+      }
+    }
+  },
+
+  "debug_launch": {
+    "DAPLink": "gcLogisticCar: Debug (DAPLink)"
+  }
+}

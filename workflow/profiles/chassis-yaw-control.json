@@ -1,0 +1,66 @@
+{
+    "_comment": "底盘姿态控制验证：500 RPM 向前 + PID 保持航向 0°",
+    "id": "chassis-yaw-control",
+    "title": "底盘姿态控制 · 前进+航向保持",
+    "description": "验证 T4 姿态控制：500 RPM 前进，PID 保持航向 0°，检查误差收敛",
+    "version": 1,
+
+    "target": {
+        "elf": "build/{preset}/gcLogisticCar.elf",
+        "device": "STM32F407VE",
+        "jlink_speed": 4000
+    },
+
+    "pipeline": {
+        "build": { "enabled": true, "chassis_yaw_control": true },
+        "flash": { "enabled": true },
+        "settle": {
+            "enabled": true,
+            "seconds": 1,
+            "label": "等待固件启动（RTT需要捕获启动序列）"
+        }
+    },
+
+    "host_test": {
+        "enabled": true,
+        "title": "姿态控制数据分析",
+        "runner": "powershell",
+        "script": "workflow/scripts/chassis-yaw-control-verify.ps1",
+        "extra_args": [],
+        "success_exit_codes": [0],
+        "log_name": "chassis-yaw-control"
+    },
+
+    "observability": {
+        "rtt": {
+            "enabled": true,
+            "requires_probe": "JLink",
+            "tool": "D:/JLink/JLinkRTTLogger.exe",
+            "channel": 0,
+            "capture_seconds": 15,
+            "overlap_with_host_test": true,
+            "patterns": {
+                "required": [
+                    "[T4] Chassis idle",
+                    "[T4] Waiting for IMU ready",
+                    "[T4] IMU ready",
+                    "[T4] Yaw control started"
+                ],
+                "required_any": ["[T4] yaw=", "target=", "err=", "wz="],
+                "forbidden": [
+                    "HardFault",
+                    "assert failed",
+                    "Bus-Off",
+                    "[T4] Yaw control stopped"
+                ],
+                "min_lines": 20
+            }
+        }
+    },
+
+    "debug_launch": {
+        "JLink": "gcLogisticCar: Debug (J-Link)",
+        "STLink": "gcLogisticCar: Debug (ST-Link)",
+        "DAPLink": "gcLogisticCar: Debug (DAPLink)"
+    }
+}

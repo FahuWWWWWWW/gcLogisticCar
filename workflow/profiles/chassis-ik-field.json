@@ -1,0 +1,67 @@
+{
+  "_comment": "现场 DAP-RTT 观察麦轮逆解：上电前进+航向 PID，T4 每秒打印 IK 四轮 rpm",
+  "id": "chassis-ik-field",
+  "title": "底盘逆解 · DAP RTT 现场观测",
+  "description": "GC_CHASSIS_YAW_CONTROL：vx=100RPM + wz(PID)；RTT 见 [T4] IK / yaw=；CMake 可改 T4_CHASSIS_YAW_FORWARD_RPM",
+  "version": 1,
+
+  "target": {
+    "elf": "build/{preset}/gcLogisticCar.elf",
+    "device": "STM32F407VE",
+    "jlink_speed": 4000
+  },
+
+  "pipeline": {
+    "build": { "enabled": true, "chassis_yaw_control": true },
+    "flash": { "enabled": true, "adapter_speed_khz": 1000 },
+    "settle": {
+      "enabled": true,
+      "seconds": 2,
+      "label": "烧录后等待 IMU/RTT 连接（T4 内另有 IMU 就绪等待）"
+    }
+  },
+
+  "host_test": {
+    "enabled": false
+  },
+
+  "observability": {
+    "rtt": {
+      "enabled": true,
+      "requires_probe": "DAPLink",
+      "backend": "openocd-rtt",
+      "speed_khz": 1000,
+      "rtt_port": 19021,
+      "connect_delay_sec": 4,
+      "capture_seconds": 90,
+      "overlap_with_host_test": false,
+      "patterns": {
+        "required": [
+          "[T4] Chassis task start",
+          "[T4] IMU ready",
+          "[T4] Yaw control started",
+          "[T4] IK vx="
+        ],
+        "required_any": [
+          "[T4] yaw=",
+          "target=",
+          "err=",
+          "wz="
+        ],
+        "forbidden": [
+          "HardFault",
+          "assert failed",
+          "Bus-Off",
+          "[T4] Yaw control stopped"
+        ],
+        "min_lines": 15
+      }
+    }
+  },
+
+  "debug_launch": {
+    "JLink": "gcLogisticCar: Debug (J-Link)",
+    "STLink": "gcLogisticCar: Debug (ST-Link)",
+    "DAPLink": "gcLogisticCar: Debug (DAPLink)"
+  }
+}

@@ -53,6 +53,9 @@ void PID_SetTarget(PID_Controller_t *pid, float target);
  */
 float PID_Calculate(PID_Controller_t *pid, float current, float dt);
 
+/** 由调用方提供已算好的误差（航向等环形量请先 normalize） */
+float PID_CalculateError(PID_Controller_t *pid, float error, float dt);
+
 /**
  * @brief 重置PID控制器（清除积分和历史误差）
  * @param pid PID控制器结构体指针

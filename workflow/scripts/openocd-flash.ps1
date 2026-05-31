@@ -7,6 +7,7 @@ param(
     [string]$ImagePath = 'build/Debug/gcLogisticCar.elf',
     [string]$BinAddress = '0x08000000',
     [string]$TargetCfg = 'stm32f4x.cfg',
+    [int]$AdapterSpeedKHz = 2000,
     [string]$OpenOcdExe = 'openocd'
 )
 
@@ -39,7 +40,8 @@ $interfaceCfg = switch ($Interface) {
 
 $openOcdArgs = @(
     '-f', $interfaceCfg,
-    '-f', "target/$TargetCfg"
+    '-f', "target/$TargetCfg",
+    '-c', "adapter speed $AdapterSpeedKHz"
 )
 
 if ($ImageFormat -eq 'Elf') {
@@ -50,10 +52,15 @@ else {
 }
 
 Push-Location $repoRoot
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
 try {
-    & $OpenOcdExe @openOcdArgs
-    exit $LASTEXITCODE
+    & $OpenOcdExe @openOcdArgs 2>&1 | ForEach-Object { Write-Host $_ }
+    $code = $LASTEXITCODE
+    if ($null -eq $code) { $code = 0 }
+    exit [int]$code
 }
 finally {
+    $ErrorActionPreference = $prevEap
     Pop-Location
 }

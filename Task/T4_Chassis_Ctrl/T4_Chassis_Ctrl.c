@@ -6,6 +6,7 @@
 #include "T4_Chassis_Ctrl.h"
 #include "chassis_drive.h"
 #include "chassis_bench.h"
+#include "chassis_square_path.h"
 #include "pid_controller.h"
 #include "emm_api_test.h"
 #include "bsp_imu.h"
@@ -15,21 +16,32 @@
 #include "task.h"
 #include <math.h>
 
+extern BSP_IMU_Dbg_t g_bsp_imu_dbg;
+
 #ifndef T4_CHASSIS_YAW_ON_BOOT
 #define T4_CHASSIS_YAW_ON_BOOT 0
 #endif
+#ifndef T4_CHASSIS_SQUARE_ON_BOOT
+#define T4_CHASSIS_SQUARE_ON_BOOT 0
+#endif
 #ifndef T4_CHASSIS_BENCH_SPIN_ON_BOOT
 #define T4_CHASSIS_BENCH_SPIN_ON_BOOT 0
+#endif
+#ifndef T4_CHASSIS_YAW_FORWARD_RPM
+#define T4_CHASSIS_YAW_FORWARD_RPM 100.0f
 #endif
 
 #define YAW_CONTROL_FREQ_HZ 100U
 #define YAW_CONTROL_DT_S (1.0f / (float)YAW_CONTROL_FREQ_HZ)
 
-#define YAW_PID_KP 8.0f
-#define YAW_PID_KI 0.1f
-#define YAW_PID_KD 0.5f
-#define YAW_PID_INTEGRAL_MAX 100.0f
-#define YAW_PID_OUTPUT_MAX 300.0f
+#define YAW_PID_KP 4.0f
+#define YAW_PID_KI 0.02f
+#define YAW_PID_KD 0.3f
+#define YAW_PID_INTEGRAL_MAX 40.0f
+#define YAW_PID_OUTPUT_MAX 80.0f
+#ifndef T4_CHASSIS_WZ_SIGN
+#define T4_CHASSIS_WZ_SIGN 1.0f
+#endif
 
 static volatile bool g_yaw_control_active = false;
 static float g_target_forward_speed = 0.0f;
@@ -112,16 +124,53 @@ void T4_Chassis_Ctrl_Task(void *argument)
   Chassis_Bench_RunBoot();
 #endif
 
-#if (T4_CHASSIS_YAW_ON_BOOT != 0)
+#if (T4_CHASSIS_SQUARE_ON_BOOT != 0) || (T4_CHASSIS_YAW_ON_BOOT != 0)
   RTT_LOG_T4("[T4] Waiting for IMU ready...\n");
   while (!BSP_IMU_IsLinkOk())
   {
     osDelay(100);
   }
   RTT_LOG_T4("[T4] IMU ready\n");
+#endif
 
-  osDelay(500);
-  Chassis_StartForwardWithYawControl(500.0f, 0.0f);
+#if (T4_CHASSIS_SQUARE_ON_BOOT != 0)
+  RTT_LOG_T4("[T4] Waiting for IMU sw-zero (keep chassis still)...\n");
+  {
+    uint32_t z_ms = 0U;
+    IMU_SwZeroState_t zst = IMU_SW_ZERO_IDLE;
+    while (z_ms < 12000U)
+    {
+      zst = BSP_IMU_GetSoftwareZeroState();
+      if ((zst == IMU_SW_ZERO_DONE) || (g_bsp_imu_dbg.boot_zero_done != 0U))
+      {
+        break;
+      }
+      if (zst == IMU_SW_ZERO_FAILED)
+      {
+        break;
+      }
+      osDelay(50);
+      z_ms += 50U;
+    }
+    RTT_LOG_T4("[T4] IMU sw-zero wait %ums state=%u boot_done=%u\n",
+               (unsigned)z_ms, (unsigned)zst,
+               (unsigned)g_bsp_imu_dbg.boot_zero_done);
+  }
+#ifndef T4_SQUARE_BOOT_DELAY_MS
+#define T4_SQUARE_BOOT_DELAY_MS 3500U
+#endif
+  RTT_LOG_T4("[T4] square boot delay %ums (RTT attach)\n",
+             (unsigned)T4_SQUARE_BOOT_DELAY_MS);
+  osDelay(T4_SQUARE_BOOT_DELAY_MS);
+  Chassis_SquarePath_Run();
+  for (;;)
+  {
+    osDelay(1000);
+  }
+#elif (T4_CHASSIS_YAW_ON_BOOT != 0)
+  RTT_LOG_T4("[T4] forward rpm (vx)=%.0f (T4_CHASSIS_YAW_FORWARD_RPM)\n",
+             (double)T4_CHASSIS_YAW_FORWARD_RPM);
+  Chassis_StartForwardWithYawControl(T4_CHASSIS_YAW_FORWARD_RPM, 0.0f);
 
   TickType_t last_wake_time = xTaskGetTickCount();
   const TickType_t period_ticks = pdMS_TO_TICKS(1000U / YAW_CONTROL_FREQ_HZ);
@@ -143,7 +192,9 @@ void T4_Chassis_Ctrl_Task(void *argument)
     }
 
     float current_yaw = normalize_angle(imu_data.yaw_deg_cont);
-    float wz_correction = PID_Calculate(&g_yaw_pid, current_yaw, YAW_CONTROL_DT_S);
+    float yaw_error = normalize_angle(g_target_yaw - current_yaw);
+    float wz_correction = PID_CalculateError(&g_yaw_pid, yaw_error, YAW_CONTROL_DT_S)
+                          * T4_CHASSIS_WZ_SIGN;
 
     Chassis_SetVelocity(g_target_forward_speed, 0.0f, wz_correction);
 
@@ -151,7 +202,6 @@ void T4_Chassis_Ctrl_Task(void *argument)
     if (loop_count >= YAW_CONTROL_FREQ_HZ)
     {
       loop_count = 0;
-      float yaw_error = normalize_angle(g_target_yaw - current_yaw);
       RTT_LOG_T4("[T4] yaw=%.2f target=%.2f err=%.2f wz=%.1f\n",
                  (double)current_yaw, (double)g_target_yaw,
                  (double)yaw_error, (double)wz_correction);

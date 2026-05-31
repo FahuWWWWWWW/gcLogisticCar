@@ -193,9 +193,18 @@ function Invoke-WfHostTest {
 # RTT 采集与日志模式匹配
 # =============================================================================
 
+function Clear-WfRttTerminalNoise {
+    param([string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return $Text }
+    $t = $Text -replace "`e\[[0-9;]*[A-Za-z]", ''
+    $t = $t -replace '[^\x09\x0A\x0D\x20-\x7E]+(?=\[T)', ''
+    return $t
+}
+
 function Test-WfLogPatterns {
-    param([string]$Text, $PatternBlock)
+    param([string]$Text, $PatternBlock, [switch]$StripRttTerminal)
     if (-not $PatternBlock) { return @{ pass = $true; detail = 'no patterns'; checks = @() } }
+    if ($StripRttTerminal) { $Text = Clear-WfRttTerminalNoise -Text $Text }
 
     $checks = [System.Collections.ArrayList]@()
     $pass = $true
@@ -274,6 +283,127 @@ function Merge-WfRttLogs {
     return @{
         Text       = ($chunks -join "`n")
         SeggerCopy = $(if (Test-Path -LiteralPath $seggerCopy) { $seggerCopy } else { $null })
+    }
+}
+
+function Get-WfRttBackend {
+    param($RttCfg)
+    if ($RttCfg.backend) { return ([string]$RttCfg.backend).ToLower().Trim() }
+    return 'jlink'
+}
+
+function Invoke-WfOpenOcdRttCapture {
+    param(
+        [string]$ElfRelative,
+        [int]$CaptureSeconds,
+        [int]$SettleSeconds = 0,
+        [int]$SpeedKHz = 1000,
+        [int]$RttPort = 19021,
+        [int]$ConnectDelaySec = 8,
+        [string]$OutLog
+    )
+    $scriptsRoot = Join-Path (Get-WfRepoRoot) 'workflow\scripts'
+    $captureScript = Join-Path $scriptsRoot 'openocd-dap-rtt-capture.ps1'
+    if (-not (Test-Path -LiteralPath $captureScript)) {
+        return @{ Started = $false; Pass = $false; Detail = "缺少脚本: $captureScript"; Text = ''; LogPath = $OutLog }
+    }
+
+    $args = @{
+        ImagePath       = $ElfRelative
+        Seconds         = $CaptureSeconds
+        SettleSeconds   = $SettleSeconds
+        SpeedKHz        = $SpeedKHz
+        RttPort         = $RttPort
+        ConnectDelaySec = $ConnectDelaySec
+        OutLog          = $OutLog
+        Quiet           = $true
+    }
+    $exit = Invoke-WfNativeScript -ScriptPath $captureScript -ArgumentList $args
+    $text = ''
+    if (Test-Path -LiteralPath $OutLog) {
+        $text = Get-Content -LiteralPath $OutLog -Raw -ErrorAction SilentlyContinue
+    }
+    $started = ($exit -eq 0) -or ($text.Length -gt 0)
+    return @{
+        Started = $started
+        Pass    = ($exit -eq 0)
+        Detail  = "openocd-rtt exit=$exit bytes=$($text.Length)"
+        Text    = $text
+        LogPath = $OutLog
+    }
+}
+
+function Invoke-WfRttObservation {
+    param(
+        $RttCfg,
+        [string]$ElfRelative,
+        [string]$Device,
+        [int]$JlinkSpeed,
+        [int]$SettleSeconds,
+        [int]$CaptureSeconds,
+        [string]$RttLogPath,
+        [string]$LogDir,
+        [string]$Timestamp
+    )
+    $backend = Get-WfRttBackend -RttCfg $rttCfg
+    $rttChannel = if ($null -ne $RttCfg.channel) { [int]$RttCfg.channel } else { 0 }
+    $rttTool = if ($RttCfg.tool) { $RttCfg.tool } else { 'D:\JLink\JLinkRTTLogger.exe' }
+
+    if ($backend -eq 'openocd-rtt') {
+        $speedKhz = if ($RttCfg.speed_khz) { [int]$RttCfg.speed_khz } else { 1000 }
+        $rttPort = if ($RttCfg.rtt_port) { [int]$RttCfg.rtt_port } else { 19021 }
+        $connectDelay = if ($RttCfg.connect_delay_sec) { [int]$RttCfg.connect_delay_sec } else { 8 }
+
+        Write-WfInfo "OpenOCD RTT：连接后等待 ${SettleSeconds}s + 继续采集 ${CaptureSeconds}s @ ${speedKhz}kHz"
+        $ocd = Invoke-WfOpenOcdRttCapture -ElfRelative $ElfRelative `
+            -CaptureSeconds $CaptureSeconds -SettleSeconds $SettleSeconds `
+            -SpeedKHz $speedKhz -RttPort $rttPort -ConnectDelaySec $connectDelay -OutLog $RttLogPath
+
+        return @{
+            Started = $ocd.Started
+            Pass    = $ocd.Pass
+            Detail  = $ocd.Detail
+            Text    = $ocd.Text
+            SeggerCopy = $null
+            Backend = 'openocd-rtt'
+        }
+    }
+
+    $seggerDefault = Join-Path $env:APPDATA 'SEGGER\RTTLogger_Channel_Terminal.log'
+    if (Test-Path -LiteralPath $seggerDefault) {
+        Remove-Item -LiteralPath $seggerDefault -Force -ErrorAction SilentlyContinue
+    }
+
+    $session = Start-WfRttCapture -Device $Device -Speed $JlinkSpeed -Channel $rttChannel `
+        -ToolPath $rttTool -StdoutLog $RttLogPath
+    if (-not $session.Started) {
+        return @{
+            Started = $false
+            Pass    = $false
+            Detail  = $session.Detail
+            Text    = ''
+            SeggerCopy = $null
+            Backend = 'jlink'
+        }
+    }
+
+    if ($SettleSeconds -gt 0) {
+        Write-WfInfo "采集中等待台架 ${SettleSeconds}s ..."
+        Start-Sleep -Seconds $SettleSeconds
+    }
+    $remainCap = [Math]::Max(5, $CaptureSeconds - $SettleSeconds)
+    Write-WfInfo "继续采集 RTT ${remainCap}s ..."
+    Start-Sleep -Seconds $remainCap
+    Stop-WfRttCapture -Process $session.Process
+
+    $merged = Merge-WfRttLogs -Paths @($RttLogPath) -LogDir $LogDir -Timestamp $Timestamp
+    return @{
+        Started = $true
+        Pass    = $true
+        Detail  = 'jlink capture done'
+        Text    = $merged.Text
+        SeggerCopy = $merged.SeggerCopy
+        Backend = 'jlink'
     }
 }
 
@@ -441,6 +571,7 @@ function Invoke-WorkflowVerification {
         $motorDrive = ($cfg.pipeline.build.motor_drive_test -eq $true)
         $fourMmcl = ($cfg.pipeline.build.four_motor_mmcl_test -eq $true)
         $chassisYaw = ($cfg.pipeline.build.chassis_yaw_control -eq $true)
+        $chassisSquare = ($cfg.pipeline.build.chassis_square_path -eq $true)
         $canSmokeSpin = ($cfg.pipeline.build.can_smoke_spin -eq $true)
         $buildArgs = @{ Preset = $Preset }
         if ($emmApi) { $buildArgs['EmmApiTest'] = $true }
@@ -448,6 +579,7 @@ function Invoke-WorkflowVerification {
         if ($motorDrive) { $buildArgs['MotorDriveTest'] = $true }
         if ($fourMmcl) { $buildArgs['FourMotorMmclTest'] = $true }
         if ($chassisYaw) { $buildArgs['ChassisYawControl'] = $true }
+        if ($chassisSquare) { $buildArgs['ChassisSquarePath'] = $true }
         if ($canSmokeSpin) { $buildArgs['CanSmokeSpin'] = $true }
         $exit = Invoke-WfCommand -Label "cmake preset: $Preset" -Block {
             & (Join-Path $scriptsRoot 'build.ps1') @buildArgs 2>&1 | Out-Host
@@ -468,31 +600,43 @@ function Invoke-WorkflowVerification {
     } else {
         $phaseIdx++
         Write-WfPhase -Index $phaseIdx -Total $phaseTotal -Name "烧录固件 ($Probe)"
+        Get-Process -Name openocd -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 400
         $flashOk = $false
+        $flashExit = -1
         try {
             $elfRel = $p.ElfRelative
             switch ($Probe) {
                 'JLink' {
-                    $exit = Invoke-WfCommand -Quiet -Block {
-                        & (Join-Path $scriptsRoot 'flash.ps1') -ElfPath $elfRel -Device $p.Device -Speed $p.JlinkSpeed 2>&1 | Out-Host
+                    $flashExit = Invoke-WfNativeScript -ScriptPath (Join-Path $scriptsRoot 'flash.ps1') -ArgumentList @{
+                        ElfPath = $elfRel
+                        Device  = $p.Device
+                        Speed   = $p.JlinkSpeed
                     }
-                    $flashOk = ($exit -eq 0)
+                    $flashOk = ($flashExit -eq 0)
                 }
                 'STLink' {
-                    $exit = Invoke-WfCommand -Quiet -Block {
-                        & (Join-Path $scriptsRoot 'openocd-flash.ps1') -Interface STLink -ImagePath $elfRel 2>&1 | Out-Host
+                    $flashExit = Invoke-WfNativeScript -ScriptPath (Join-Path $scriptsRoot 'openocd-flash.ps1') -ArgumentList @{
+                        Interface = 'STLink'
+                        ImagePath = $elfRel
                     }
-                    $flashOk = ($exit -eq 0)
+                    $flashOk = ($flashExit -eq 0)
                 }
                 'DAPLink' {
-                    $exit = Invoke-WfCommand -Quiet -Block {
-                        & (Join-Path $scriptsRoot 'openocd-flash.ps1') -Interface CMSISDAP -ImagePath $elfRel 2>&1 | Out-Host
+                    $dapSpeed = 2000
+                    if ($cfg.pipeline.flash.adapter_speed_khz) {
+                        $dapSpeed = [int]$cfg.pipeline.flash.adapter_speed_khz
                     }
-                    $flashOk = ($exit -eq 0)
+                    $flashExit = Invoke-WfNativeScript -ScriptPath (Join-Path $scriptsRoot 'openocd-flash.ps1') -ArgumentList @{
+                        Interface       = 'CMSISDAP'
+                        ImagePath       = $elfRel
+                        AdapterSpeedKHz = $dapSpeed
+                    }
+                    $flashOk = ($flashExit -eq 0)
                 }
             }
         } catch { $flashOk = $false }
-        Add-WfStep 'flash' $flashOk "probe=$Probe"
+        Add-WfStep 'flash' $flashOk "probe=$Probe exit=$flashExit"
         if (-not $flashOk) {
             Export-WfReport -Pass $false -Summary '烧录失败，请检查探针连接与供电' -DebugHint $debugHint `
                 -JsonPath $reportJson -TxtPath $reportTxt
@@ -516,12 +660,16 @@ function Invoke-WorkflowVerification {
     }
 
     $captureSec = if ($RttSeconds -gt 0) { $RttSeconds } elseif ($rttCfg.capture_seconds) { [int]$rttCfg.capture_seconds } else { 12 }
-    $rttTool = if ($rttCfg.tool) { $rttCfg.tool } else { 'D:\JLink\JLinkRTTLogger.exe' }
-    $rttChannel = if ($null -ne $rttCfg.channel) { [int]$rttCfg.channel } else { 0 }
-    $overlap = ($rttCfg.overlap_with_host_test -eq $true)
+    $rttBackend = Get-WfRttBackend -RttCfg $rttCfg
+    $overlap = ($rttCfg.overlap_with_host_test -eq $true) -and ($rttBackend -eq 'jlink')
+    if ($rttWanted -and $overlap -eq $false -and $rttCfg.overlap_with_host_test -eq $true -and $rttBackend -ne 'jlink') {
+        Write-WfWarn 'openocd-rtt 不支持与 host_test 并行，将顺序执行'
+    }
 
     $hostArgs = @($HostExtraArgs)
     if ($ComPort) { $hostArgs += $ComPort }
+    $rttTool = if ($rttCfg.tool) { $rttCfg.tool } else { 'D:\JLink\JLinkRTTLogger.exe' }
+    $rttChannel = if ($null -ne $rttCfg.channel) { [int]$rttCfg.channel } else { 0 }
 
     if ($hostEnabled -and $rttCanRun -and $overlap) {
         $phaseIdx++
@@ -570,37 +718,42 @@ function Invoke-WorkflowVerification {
     } elseif ($rttCanRun) {
         $phaseIdx++
         $settleLabel = if ($cfg.pipeline.settle.label) { $cfg.pipeline.settle.label } else { 'RTT 连接与台架窗口' }
-        Write-WfPhase -Index $phaseIdx -Total $phaseTotal -Name 'RTT 日志采集与模式终检'
-        $rttStdout = Join-Path $logDir "rtt-$($cfg.id)-$timestamp.log"
-        $seggerDefault = Join-Path $env:APPDATA 'SEGGER\RTTLogger_Channel_Terminal.log'
-        if (Test-Path -LiteralPath $seggerDefault) {
-            Remove-Item -LiteralPath $seggerDefault -Force -ErrorAction SilentlyContinue
-        }
-        $rttSession = Start-WfRttCapture -Device $p.Device -Speed $p.JlinkSpeed -Channel $rttChannel `
-            -ToolPath $rttTool -StdoutLog $rttStdout
-        if (-not $rttSession.Started) {
-            $rttOk = $false
-            $rttDetail = $rttSession.Detail
+        $phaseName = if ($rttBackend -eq 'openocd-rtt') {
+            'RTT 日志采集与模式终检 (OpenOCD / DAPLink)'
         } else {
-            if ($settleSec -gt 0) {
-                Write-WfInfo "${settleLabel}：采集中等待 ${settleSec}s ..."
-                Start-Sleep -Seconds $settleSec
-                Add-WfStep 'settle' $true "${settleSec}s (during RTT)"
-            } else {
-                Add-WfStep 'settle' $true 'skipped'
-            }
-            $remainCap = [Math]::Max(5, $captureSec - $settleSec)
-            Write-WfInfo "继续采集 RTT ${remainCap}s ..."
-            Start-Sleep -Seconds $remainCap
-            Stop-WfRttCapture -Process $rttSession.Process
-            $merged = Merge-WfRttLogs -Paths @($rttStdout) -LogDir $logDir -Timestamp $timestamp
-            if ($rttCfg.patterns) {
-                $rttResult = Test-WfLogPatterns -Text $merged.Text -PatternBlock $rttCfg.patterns
-                $rttOk = $rttResult.pass
-                $rttDetail = $rttResult.detail
-                $script:WfReport.rtt_checks = $rttResult.checks
-                $script:WfReport.rtt_log = $merged.SeggerCopy
-            }
+            'RTT 日志采集与模式终检 (J-Link)'
+        }
+        Write-WfPhase -Index $phaseIdx -Total $phaseTotal -Name $phaseName
+        if ($settleSec -gt 0) { Write-WfInfo $settleLabel }
+
+        $rttStdout = Join-Path $logDir "rtt-$($cfg.id)-$timestamp.log"
+        $obs = Invoke-WfRttObservation -RttCfg $rttCfg -ElfRelative $p.ElfRelative `
+            -Device $p.Device -JlinkSpeed $p.JlinkSpeed `
+            -SettleSeconds $settleSec -CaptureSeconds $captureSec `
+            -RttLogPath $rttStdout -LogDir $logDir -Timestamp $timestamp
+
+        if ($settleSec -gt 0) {
+            $settleNote = if ($rttBackend -eq 'openocd-rtt') { "${settleSec}s (during openocd-rtt TCP)" } else { "${settleSec}s (during RTT)" }
+            Add-WfStep 'settle' $true $settleNote
+        } else {
+            Add-WfStep 'settle' $true 'skipped'
+        }
+
+        if (-not $obs.Started) {
+            $rttOk = $false
+            $rttDetail = $obs.Detail
+        } elseif ($rttCfg.patterns) {
+            $stripTerm = ($obs.Backend -eq 'openocd-rtt')
+            $rttResult = Test-WfLogPatterns -Text $obs.Text -PatternBlock $rttCfg.patterns -StripRttTerminal:$stripTerm
+            $rttOk = $rttResult.pass
+            $rttDetail = "$($obs.Detail); $($rttResult.detail)"
+            $script:WfReport.rtt_checks = $rttResult.checks
+            $script:WfReport.rtt_log = if ($obs.SeggerCopy) { $obs.SeggerCopy } else { $rttStdout }
+            $script:WfReport.rtt_backend = $obs.Backend
+        } else {
+            $rttOk = $obs.Pass
+            $rttDetail = $obs.Detail
+            $script:WfReport.rtt_backend = $obs.Backend
         }
     } else {
         if ($cfg.pipeline.settle.enabled -ne $false -and $settleSec -gt 0) {

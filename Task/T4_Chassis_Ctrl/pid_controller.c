@@ -66,6 +66,41 @@ float PID_Calculate(PID_Controller_t *pid, float current, float dt)
   return output;
 }
 
+float PID_CalculateError(PID_Controller_t *pid, float error, float dt)
+{
+  if (pid == NULL || !pid->initialized || dt <= 0.0f)
+  {
+    return 0.0f;
+  }
+
+  pid->integral += error * dt;
+
+  if (pid->integral > pid->integral_max)
+  {
+    pid->integral = pid->integral_max;
+  }
+  else if (pid->integral < -pid->integral_max)
+  {
+    pid->integral = -pid->integral_max;
+  }
+
+  float derivative = (error - pid->prev_error) / dt;
+  pid->prev_error = error;
+
+  float output = pid->kp * error + pid->ki * pid->integral + pid->kd * derivative;
+
+  if (output > pid->output_max)
+  {
+    output = pid->output_max;
+  }
+  else if (output < -pid->output_max)
+  {
+    output = -pid->output_max;
+  }
+
+  return output;
+}
+
 void PID_Reset(PID_Controller_t *pid)
 {
   if (pid == NULL || !pid->initialized) return;

@@ -43,8 +43,13 @@
     "rtt": {
       "enabled": true,
       "requires_probe": "JLink",
+      "backend": "jlink",
+      "_backend_note": "DAPLink 现场用 openocd-rtt，见 can-smoke-field.json",
       "tool": "D:/JLink/JLinkRTTLogger.exe",
       "channel": 0,
+      "speed_khz": 1000,
+      "rtt_port": 19021,
+      "connect_delay_sec": 8,
       "capture_seconds": 10,
       "overlap_with_host_test": true,
       "patterns": {

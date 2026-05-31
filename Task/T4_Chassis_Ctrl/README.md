@@ -2,6 +2,8 @@
 
 底盘控制任务：麦轮 IK、Emm 驱动、上电台架、航向 PID。
 
+**API 说明与代码示例**：见 [`API.md`](API.md)（`chassis_drive`、`航向 PID`、`方形路径`、`台架`、`pid_controller`）。
+
 ## 模块
 
 | 文件 | 职责 |
@@ -20,11 +22,13 @@
 | `GC_MOTOR_DRIVE_TEST` | `T4_CHASSIS_BENCH_SEQ_ON_BOOT` | `can-motor-drive` |
 | `GC_FOUR_MOTOR_MMCL_TEST` | `T4_CHASSIS_BENCH_SYNC_ON_BOOT` | `can-four-motor-mmcl` |
 | `GC_CHASSIS_YAW_CONTROL` | `T4_CHASSIS_YAW_ON_BOOT` | `chassis-yaw-control` |
+| `GC_CHASSIS_SQUARE_PATH` | `T4_CHASSIS_SQUARE_ON_BOOT` | `chassis-square-field` |
 
 台架在 T4 内执行；`T4_CHASSIS_BENCH_BOOT_DELAY_MS`（默认 6000）对齐 workflow RTT 采集窗口。T2 在 `g_chassis_bench_done==1` 后再轮询 CAN。
 
 ## 运动策略（整车）
 
+- **IK + dir**：使用标准 IK 式 (1.1)；**禁止**对 FL/RR 轮速取反（会把 `vx` 合成成 `vy` 横移）。Emm F6：`dir 0=CW, 1=CCW`；现场 FR/RR 与 FL/RL 相反时设 `CHASSIS_MOTOR_DIR_INVERT_FR/RR=1`。
 - **下发**：逐台 `Vel_Control` snF=1 + 广播 `Synchronous_motion(0x00)`（比单独依赖 MMCL `0xAA` 更可靠）
 - **反馈**：T2 轮询 `S_VEL` / `S_CPOS`
 

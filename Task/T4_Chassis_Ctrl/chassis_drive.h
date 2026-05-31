@@ -12,6 +12,20 @@
 
 #define CHASSIS_DEFAULT_ACC 50U /* Emm 加速度档 0~255 */
 
+/** Emm F6 dir：0=CW，1=CCW（轴端视角）。与 IK 轮速符号无关，仅映射正/反转。 */
+#ifndef CHASSIS_MOTOR_DIR_INVERT_FL
+#define CHASSIS_MOTOR_DIR_INVERT_FL 0U
+#endif
+#ifndef CHASSIS_MOTOR_DIR_INVERT_FR
+#define CHASSIS_MOTOR_DIR_INVERT_FR 1U
+#endif
+#ifndef CHASSIS_MOTOR_DIR_INVERT_RL
+#define CHASSIS_MOTOR_DIR_INVERT_RL 0U
+#endif
+#ifndef CHASSIS_MOTOR_DIR_INVERT_RR
+#define CHASSIS_MOTOR_DIR_INVERT_RR 1U
+#endif
+
 /** 四轮地址表（FL, FR, RL, RR） */
 const uint8_t *Chassis_GetMotorIds(void);
 

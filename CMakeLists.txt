@@ -53,6 +53,7 @@ set(GC_TASK_EXTRA_SOURCES
     Task/T4_Chassis_Ctrl/pid_controller.c
     Task/T4_Chassis_Ctrl/chassis_drive.c
     Task/T4_Chassis_Ctrl/chassis_bench.c
+    Task/T4_Chassis_Ctrl/chassis_square_path.c
 )
 
 list(APPEND GC_TASK_INCLUDE_DIRS Task/T5_Comm/pi_protocol)
@@ -97,6 +98,7 @@ option(GC_MOTOR_DRIVE_TEST "上电四轮驱动自测 En/Vel/Stop（T2_BENCH_SING
 option(GC_FOUR_MOTOR_MMCL_TEST "上电四轮 MMCL 同步试转（T4 专测，T2 延后轮询）" OFF)
 option(GC_CAN_SMOKE_SPIN "can-smoke：上电 F6 四轮同步试转并采样 S_VEL（T2 延后轮询）" OFF)
 option(GC_CHASSIS_YAW_CONTROL "上电 T4 姿态控制 500RPM（勿与 MMCL 测试同开）" OFF)
+option(GC_CHASSIS_SQUARE_PATH "上电 T4 小场地 10s 方形路径（陀螺仪航向）" OFF)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE)
 if(GC_EMM_API_TEST)
     target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE T2_EMM_API_TEST_ON_BOOT=1)
@@ -117,10 +119,25 @@ elseif(GC_FOUR_MOTOR_PROBE)
     target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
         T2_BENCH_SINGLE_MOTOR=0
         T4_CHASSIS_BENCH_PROBE_ON_BOOT=1)
+elseif(GC_CHASSIS_SQUARE_PATH)
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
+        T2_BENCH_SINGLE_MOTOR=0
+        T4_CHASSIS_SQUARE_ON_BOOT=1
+        GC_CHASSIS_IK_RTT_LOG=1
+        T4_SQUARE_LEG_RPM=28
+        T4_SQUARE_TURN_WZ_RPM=42
+        T4_SQUARE_LEG_MS=1800
+        T4_SQUARE_TURN_MAX_MS=1600
+        T4_SQUARE_YAW_TOL_DEG=4
+        T4_SQUARE_BOOT_DELAY_MS=3500
+        CHASSIS_MOTOR_DIR_INVERT_FR=1
+        CHASSIS_MOTOR_DIR_INVERT_RR=1)
 elseif(GC_CHASSIS_YAW_CONTROL)
     target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
         T2_BENCH_SINGLE_MOTOR=0
-        T4_CHASSIS_YAW_ON_BOOT=1)
+        T4_CHASSIS_YAW_ON_BOOT=1
+        GC_CHASSIS_IK_RTT_LOG=1
+        T4_CHASSIS_YAW_FORWARD_RPM=22)
 elseif(GC_FOUR_WHEEL)
     target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE T2_BENCH_SINGLE_MOTOR=0)
 endif()
