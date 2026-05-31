@@ -27,6 +27,7 @@
 #endif
 
 /* 与 T3 ODOM_WHEEL_R_M 一致：驱动轮半径 77/2 mm */
+/* C1 与 T3 ODOM_WHEEL_R_M 一致：R = 77/2 mm */
 #define T2_WHEEL_RADIUS_M (38.5f / 1000.0f)
 
 #define T2_POLL_INTERVAL_MS 20U

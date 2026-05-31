@@ -38,5 +38,6 @@
 
 - **M1 在近距台架条件下成立**：1 MHz attach 稳定，RTT 与 COM26 内容一致（RTT 含 Terminal 转义符，属正常）。
 - **Field 默认仍保留 USART1 备份**；跟车 3 m 需单独复测 attach/RTT 失败率。
-- **M2**：workflow `openocd-rtt` 后端 + `can-smoke-field` profile。
+- **M2（已完成）**：`workflow/lib/Workflow.ps1` 支持 `backend: openocd-rtt`；`can-smoke-field` 近距台架 **PASS**（`Logkeeper/verify-can-smoke-field-20260531-062958.txt`）。
+- **下一步清单**：见 [NEXT_STEPS.md](NEXT_STEPS.md)（跟车 3 m 复测 → MOV_VEL → M3 关 USART1）。
 - **每次现场验证前**：`openocd-flash.ps1 -Interface CMSISDAP` 或确认 ELF 版本一致。

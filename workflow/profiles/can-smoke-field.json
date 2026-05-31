@@ -1,0 +1,74 @@
+{
+  "_comment": "现场/无线 DAP：OpenOCD 烧录 + RTT-over-SWD 终检（与 can-smoke 相同门禁）",
+  "id": "can-smoke-field",
+  "title": "CAN 冒烟（DAPLink 现场）",
+  "description": "无线 CMSIS-DAP 1MHz：四轮 F6 试转 + OpenOCD RTT 采集",
+  "version": 1,
+
+  "target": {
+    "elf": "build/{preset}/gcLogisticCar.elf",
+    "device": "STM32F407VE",
+    "jlink_speed": 4000
+  },
+
+  "pipeline": {
+    "build": { "enabled": true, "can_smoke_spin": true },
+    "flash": { "enabled": true, "adapter_speed_khz": 1000 },
+    "settle": {
+      "enabled": true,
+      "seconds": 8,
+      "label": "烧录后等待 F6 四轮试转窗口（目标自由运行）"
+    }
+  },
+
+  "host_test": {
+    "enabled": false
+  },
+
+  "observability": {
+    "rtt": {
+      "enabled": true,
+      "requires_probe": "DAPLink",
+      "backend": "openocd-rtt",
+      "speed_khz": 1000,
+      "rtt_port": 19021,
+      "connect_delay_sec": 4,
+      "capture_seconds": 45,
+      "overlap_with_host_test": false,
+      "patterns": {
+        "required": [
+          "=== four-wheel spin (F6 sync)",
+          "spin sample rpm FL=",
+          "spin saw_rpm>0=1",
+          "spin SUMMARY pass_mask=0x0F",
+          "vel_miss=0/0/0/0",
+          "wheel0 id=0x01",
+          "wheel1 id=0x02",
+          "wheel2 id=0x03",
+          "wheel3 id=0x04",
+          "wheel0 id=0x01 rpm=0 pos=0.0 valid=1",
+          "wheel1 id=0x02 rpm=0 pos=",
+          "wheel2 id=0x03 rpm=0 pos=0.0 valid=1",
+          "wheel3 id=0x04 rpm=0 pos=",
+          "rx_ok="
+        ],
+        "required_any": [
+          "primed valid FL=1 FR=1 RL=1 RR=1"
+        ],
+        "forbidden": [
+          "HardFault",
+          "assert failed",
+          "spin SUMMARY pass_mask=0x00 FAIL",
+          "spin saw_rpm>0=0"
+        ],
+        "min_lines": 20
+      }
+    }
+  },
+
+  "debug_launch": {
+    "JLink": "gcLogisticCar: Debug (J-Link)",
+    "STLink": "gcLogisticCar: Debug (ST-Link)",
+    "DAPLink": "gcLogisticCar: Debug (DAPLink)"
+  }
+}

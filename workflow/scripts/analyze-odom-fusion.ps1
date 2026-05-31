@@ -115,11 +115,21 @@ $Stats = @{
   FaultEvents = ($OdomData | Where-Object { $_.Fault -eq 1 }).Count
   GyroZMax    = ($OdomData.GyroZ | ForEach-Object { [Math]::Abs($_) } | Measure-Object -Maximum).Maximum
 }
+# 静止段 θ 可能在 ±180° 附近显示为 364°，用首尾差（归一化）估计漂移
+$thetaFirst = $OdomData[0].Theta
+$thetaLast = $OdomData[-1].Theta
+$thetaDelta = $thetaLast - $thetaFirst
+while ($thetaDelta -gt 180.0) { $thetaDelta -= 360.0 }
+while ($thetaDelta -lt -180.0) { $thetaDelta += 360.0 }
+$Stats.ThetaDelta = [Math]::Abs($thetaDelta)
 $Stats.ThetaRange = $Stats.ThetaMax - $Stats.ThetaMin
+if ($Stats.ThetaRange -gt 180.0) {
+  $Stats.ThetaRange = $Stats.ThetaDelta
+}
 
 Write-Host "========== 统计结果 ==========" -ForegroundColor Yellow
 Write-Host "数据点数量: $($OdomData.Count)"
-Write-Host "角度范围: $($Stats.ThetaMin.ToString('F2'))° ~ $($Stats.ThetaMax.ToString('F2'))° (Δ = $($Stats.ThetaRange.ToString('F2'))°)"
+Write-Host "角度范围: $($Stats.ThetaMin.ToString('F2'))° ~ $($Stats.ThetaMax.ToString('F2'))° (跨度 = $($Stats.ThetaRange.ToString('F2'))°, 首尾Δ = $($Stats.ThetaDelta.ToString('F3'))°)"
 Write-Host "最大角速度: $($Stats.GyroZMax.ToString('F2'))°/s"
 Write-Host "最大速度: vx=$($Stats.VxMax.ToString('F3'))m/s, vy=$($Stats.VyMax.ToString('F3'))m/s"
 Write-Host "打滑事件: $($Stats.SlipEvents) 次"
@@ -154,12 +164,13 @@ switch ($TestType) {
     Write-Host "`n========== 静止漂移测试 ==========" -ForegroundColor Green
     Write-Host "验收标准: 角度漂移 ≤ 0.5°（Plan 3.9 要求）"
         
-    if ($Stats.ThetaRange -le 0.5) {
-      Write-Host "[PASS] 角度漂移 $($Stats.ThetaRange.ToString('F3'))° ≤ 0.5°" -ForegroundColor Green
+    $drift = $Stats.ThetaDelta
+    if ($drift -le 0.5) {
+      Write-Host "[PASS] 角度漂移 $($drift.ToString('F3'))° ≤ 0.5°" -ForegroundColor Green
       $TestPassed = $true
     }
     else {
-      Write-Host "[FAIL] 角度漂移 $($Stats.ThetaRange.ToString('F3'))° > 0.5°" -ForegroundColor Red
+      Write-Host "[FAIL] 角度漂移 $($drift.ToString('F3'))° > 0.5°" -ForegroundColor Red
     }
   }
     

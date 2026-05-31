@@ -68,14 +68,15 @@
 
 ## 3. 和自动化平台（Profile）的映射
 
-| Profile 类型 | 烧录 `Probe` | 观测 `observability` | 场景 |
-|--------------|--------------|----------------------|------|
-| `can-smoke`、`odom-fusion`（台架） | JLink | `rtt` | 小范围 / CI |
-| `can-smoke-field`、`odom-fusion-field`（规划） | DAPLink | `serial`（COM + baud + patterns） | 大范围 / 现场 |
+| Profile 类型 | 烧录 `Probe` | 观测 | 场景 |
+|--------------|--------------|------|------|
+| `can-smoke`、`odom-fusion`（台架） | JLink | `rtt` + `backend: jlink` | 小范围 / CI |
+| `can-smoke-field`（**已实现**） | DAPLink | `rtt` + `backend: openocd-rtt` | 现场 / 无线 DAP 台架 |
+| `odom-fusion-field`（**待建**） | DAPLink | `openocd-rtt` 或 `serial` 备份 | 大范围跟车 |
 | 开发调试（算法） | JLink | `rtt` | 小范围 |
-| 赛前验收（整车） | DAPLink | `serial` | 大范围 |
+| 赛前跟车长日志 | DAPLink | **串口为主** + RTT 为辅（见 [NEXT_STEPS.md](NEXT_STEPS.md)） | 3 m 需先 A1～A3 复测 |
 
-`workflow/README.md` 中「DAPLink 无 RTT」指 **现有脚本未接 OpenOCD RTT**，不是硬件不能做 RTT。
+命令：`.\workflow\scripts\validate.ps1 -Profile can-smoke-field -Probe DAPLink`
 
 ---
 
@@ -112,8 +113,8 @@
 | 阶段 | 内容 | 验收 |
 |------|------|------|
 | M1 | OpenOCD + CMSISDAP 调通 `rtt server`，能看 T2/T3 | 与 COM26 内容一致 |
-| M2 | workflow `observability.rtt` 增加 `backend: openocd-rtt` + DAPLink flash | `validate` 无 J-Link 通过 |
-| M3 | 固件默认关 USART1 镜像，USART1 释放 | 日志仅 RTT 路径仍完整 |
+| M2 | workflow `backend: openocd-rtt` + `can-smoke-field` | **✓** `validate.ps1 -Profile can-smoke-field -Probe DAPLink`（近距台架 PASS） |
+| M3 | 固件默认关 USART1 镜像，USART1 释放 | `can-smoke-field` 仍 PASS；field 串口作备份 |
 | M4 | （可选）J-Link RTT Viewer attach 到 OpenOCD 会话 | 现场一个 Viewer 窗口 |
 
 ### 4.4 无线 DAP 架构（已确认）
@@ -133,7 +134,7 @@
 3. `.\workflow\scripts\openocd-dap-rtt-capture.ps1 -Seconds 45` — 目标**运行中** attach，TCP 19021，含 `[T2]`  
 4. 与 COM26 串口对照；报告见 [`DAP_M1_VERIFY_REPORT.md`](DAP_M1_VERIFY_REPORT.md)  
 
-**注意**：勿在 RTT 采集脚本中使用 `reset halt`；`rtt server start` 会阻塞，不能在其后追加 `resume`。
+**注意**：勿在 RTT 采集脚本中使用 `reset halt`；`rtt server start` 会阻塞。OpenOCD RTT 应先连 TCP，再在采集中 `settle`（与 J-Link 试转窗口对齐）。
 
 跟车 field：**串口日志为主、RTT 为辅**；台架/近距可优先 RTT 多 Terminal。
 
@@ -167,3 +168,4 @@ resume
 |------|------|
 | 2026-05-31 | 初版：场景选型 + RTT-over-SWD 演进路线 |
 | 2026-05-26 | 2.4G 无线 DAP 参数 + M1 脚本（attach / rtt capture） |
+| 2026-05-31 | M2 完成；新增 [NEXT_STEPS.md](NEXT_STEPS.md) |

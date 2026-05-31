@@ -11,7 +11,7 @@
   验证档案 ID，对应 profiles 目录下同名 json（默认 pi-usb-protocol）。
 
 .PARAMETER Probe
-  JLink（支持 RTT 终检）| STLink | DAPLink（通常仅烧录+主机测试）。
+  JLink（J-Link RTT）| DAPLink（OpenOCD 烧录+RTT，档案 backend=openocd-rtt）| STLink（烧录）。
 
 .PARAMETER ComPort
   传给主机测试脚本的额外参数（如 USB 协议测试的 COM 口）。

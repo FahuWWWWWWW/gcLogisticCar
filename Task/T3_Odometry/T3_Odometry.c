@@ -13,15 +13,15 @@
 #include "FreeRTOS.h"
 #include "task.h"
 
-/* 实测几何（2026-05-31）：R=77/2 mm，轴距 186 mm，轮距 130 mm */
+/* 实测几何 C1（2026-05-31）：R=77/2，轴距 241 mm，轮距 258 mm */
 #ifndef ODOM_WHEEL_R_M
 #define ODOM_WHEEL_R_M (38.5f / 1000.0f)
 #endif
 #ifndef ODOM_L_HALF_M
-#define ODOM_L_HALF_M (93.0f / 1000.0f)
+#define ODOM_L_HALF_M (120.5f / 1000.0f)
 #endif
 #ifndef ODOM_W_HALF_M
-#define ODOM_W_HALF_M (65.0f / 1000.0f)
+#define ODOM_W_HALF_M (129.0f / 1000.0f)
 #endif
 
 #define T3_ODOM_HZ 100U

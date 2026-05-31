@@ -254,8 +254,11 @@ flowchart LR
 |------|------|
 | 默认 USB 协议 | `.\workflow\scripts\validate.ps1` |
 | Hostcode 6/6 | `.\workflow\scripts\validate.ps1 -Profile pi-host-usb -ComPort COM15` |
+| CAN 台架（J-Link RTT） | `.\workflow\scripts\validate.ps1 -Profile can-smoke -Probe JLink` |
+| CAN 现场（无线 DAP + OpenOCD RTT） | `.\workflow\scripts\validate.ps1 -Profile can-smoke-field -Probe DAPLink` |
 | 仅启动冒烟 | `.\workflow\scripts\validate.ps1 -Profile boot-smoke` |
 | 已编译跳过构建 | `.\workflow\scripts\validate.ps1 -SkipBuild`（**仅当 ELF 已是最新**） |
+| DAP / 观测下一步 | [`workflow/docs/NEXT_STEPS.md`](workflow/docs/NEXT_STEPS.md) |
 | 手测 | `Hostcode/Comm/MANUAL_TEST.md` |
 
 报告：`Logkeeper/verify-*.txt`（本地，不进 Git）。
@@ -354,6 +357,8 @@ push →（无云端 CI）→ 开 MR → 作者说明验证命令与结果 → �
 | [Plan/README.md](Plan/README.md) | 赛规与技术方案总索引 |
 | [Task/README.md](Task/README.md) | 任务模块与 CubeMX 约定 |
 | [workflow/README.md](workflow/README.md) | 自动化验证框架 |
+| [workflow/docs/NEXT_STEPS.md](workflow/docs/NEXT_STEPS.md) | 无线 DAP / RTT 下一步（跟车复测、M3） |
+| [workflow/docs/OBSERVABILITY_JLINK_RTT_VS_DAP_SERIAL.md](workflow/docs/OBSERVABILITY_JLINK_RTT_VS_DAP_SERIAL.md) | J-Link / DAP / 串口观测选型 |
 | [Hostcode/HOST_VERIFICATION_GUIDE.md](Hostcode/HOST_VERIFICATION_GUIDE.md) | 主机侧验证设计 |
 | [Hostcode/Comm/STM32_COMM_FLOW.md](Hostcode/Comm/STM32_COMM_FLOW.md) | USB/协议数据流 |
 | [Task/QA_WORKFLOW.md](Task/QA_WORKFLOW.md) | QA 归档规范 |
