@@ -19,8 +19,8 @@ cd <工程根目录>
 ### 复测 C5 闭合（可选）
 
 ```powershell
-.\workflow\scripts\calib-c5-run.ps1 -CaptureSeconds 90
-.\workflow\scripts\analyze-calib-c5.ps1 -ExportJson
+.\workflow\scripts\calib-run.ps1 -Stage C5 -CaptureSeconds 90
+.\workflow\scripts\analyze-calib.ps1 -Stage C5 -ExportJson
 ```
 
 尺量请继续用 **相对 1 m 的偏差 cm** 记录（run4 已确认）。
@@ -82,12 +82,12 @@ cd <工程根目录>
 | `can-smoke` / `can-smoke-field` | JLink / DAPLink | CAN 台架/现场 |
 | `odom-fusion` | JLink | 静止漂移（C2 已 PASS） |
 | `chassis-square-field` | DAPLink | 方形航向演示 |
-| `calib-c5-run.ps1` | DAPLink | C5 闭合复测 |
+| `calib-run.ps1 -Stage C5` | DAPLink | C5 闭合复测 |
 
 | 脚本 | 用途 |
 |------|------|
 | `build.ps1 -Preset Debug` | 日常固件 |
-| `calib-c5-run.ps1` | C5 编译/烧录/RTT/分析 |
+| `calib-run.ps1` | C4/C5 编译/烧录/RTT/分析（`-Stage C4` 或 `C5`） |
 | `field-dap-rtt-observe.ps1` | 现场 RTT 采集 |
 
 ---

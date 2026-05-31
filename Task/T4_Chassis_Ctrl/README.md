@@ -10,7 +10,9 @@
 |------|------|
 | `chassis_drive.c/h` | F3 使能、单轮/四轮 F6+FF 同步、`Chassis_SetVelocity`、`Chassis_EStop` |
 | `chassis_bench.c/h` | 上电台架：读参探测、顺序试转、MMCL+F6 回退同步试转 |
-| `T4_Chassis_Ctrl.c` | FreeRTOS 任务：台架调度、航向 PID（`GC_CHASSIS_YAW_CONTROL`） |
+| `chassis_calib.c/h` | 标定：C4 分档测速、C5 尺量 1 m 闭合 |
+| `chassis_square_path.c/h` | 小场地方形路径（陀螺仪航向） |
+| `T4_Chassis_Ctrl.c` | FreeRTOS 任务：台架/标定/方形路径上电调度 |
 | `pid_controller.c/h` | 航向 PID |
 
 ## CMake 与 workflow
@@ -23,6 +25,8 @@
 | `GC_FOUR_MOTOR_MMCL_TEST` | `T4_CHASSIS_BENCH_SYNC_ON_BOOT` | `can-four-motor-mmcl` |
 | `GC_CHASSIS_YAW_CONTROL` | `T4_CHASSIS_YAW_ON_BOOT` | `chassis-yaw-control` |
 | `GC_CHASSIS_SQUARE_PATH` | `T4_CHASSIS_SQUARE_ON_BOOT` | `chassis-square-field` |
+| `GC_CHASSIS_CALIB_C4` | `T4_CHASSIS_CALIB_C4_ON_BOOT` | `calib-run.ps1 -Stage C4` |
+| `GC_CHASSIS_CALIB_C5` | `T4_CHASSIS_CALIB_C5_ON_BOOT` | `calib-run.ps1 -Stage C5` |
 
 台架在 T4 内执行；`T4_CHASSIS_BENCH_BOOT_DELAY_MS`（默认 6000）对齐 workflow RTT 采集窗口。T2 在 `g_chassis_bench_done==1` 后再轮询 CAN。
 

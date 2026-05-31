@@ -56,7 +56,7 @@
 | max \|vy\| | **0.145 m/s** |
 | **eps_v_mps** | **0.044**（0.3 × 0.145） |
 
-**脚本**：`workflow/scripts/calib-c4-run.ps1`、`analyze-calib-c4.ps1`  
+**脚本**：`workflow/scripts/calib-run.ps1 -Stage C4`、`analyze-calib.ps1 -Stage C4`  
 **代码**：`chassis_odom.c` 已写入 `eps_v_mps = 0.044f`
 
 ---
@@ -75,7 +75,7 @@
 
 **结论**：车实际走了约 **3 m 边长**，里程计积分仍约 **1 m** → 边时间 ÷3，并加 `ODOM_TRACK_SCALE≈3.085`（(302+315)/(100+100)）。
 
-### 第二版修正（请重跑 `calib-c5-run.ps1`）
+### 第二版修正（`calib-run.ps1 -Stage C5`）
 
 | 参数 | 新值 |
 |------|------|

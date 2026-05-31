@@ -54,8 +54,7 @@ set(GC_TASK_EXTRA_SOURCES
     Task/T4_Chassis_Ctrl/chassis_drive.c
     Task/T4_Chassis_Ctrl/chassis_bench.c
     Task/T4_Chassis_Ctrl/chassis_square_path.c
-    Task/T4_Chassis_Ctrl/chassis_calib_c4.c
-    Task/T4_Chassis_Ctrl/chassis_calib_c5.c
+    Task/T4_Chassis_Ctrl/chassis_calib.c
 )
 
 list(APPEND GC_TASK_INCLUDE_DIRS Task/T5_Comm/pi_protocol)
