@@ -14,4 +14,4 @@
 - 团队 Git/MR 流程：[`TEAM_DEVELOPMENT_GUIDE.md`](../TEAM_DEVELOPMENT_GUIDE.md)
 - 自动化验证：[`workflow/README.md`](../workflow/README.md)
 
-**最后分析基准**：2026-05-29 · **Emm/CAN 台架 API 已验收**（`can-emm-api`）· **T2 轮速 + T3 FK 已接线** · 下一步：**四轮整车 + 里程计闭合 + EVT_POSE/MOV** → [PROJECT_PROGRESS.md §5](PROJECT_PROGRESS.md#5-下一步做什么技术路线按优先级)
+**最后分析基准**：2026-05-31 · **小场地方形路径 RTT 验收**（转角 &lt;1°）· **IK/dir 已固化** · 下一步：**标定（几何 + 融合 + 尺量 1×1m 闭合）** → [PROJECT_PROGRESS.md §5.1](PROJECT_PROGRESS.md#51-标定阶段路线图建议-12-周)

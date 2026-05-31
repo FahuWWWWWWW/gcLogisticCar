@@ -1,7 +1,8 @@
 # 观测与现场调试 — 下一步指南
 
-> 当前进度：**M1**（OpenOCD RTT 台架验证）✓ · **M2**（workflow `openocd-rtt` + `can-smoke-field`）✓  
-> 相关文档：[观测通道选型](OBSERVABILITY_JLINK_RTT_VS_DAP_SERIAL.md) · [M1 台架报告](DAP_M1_VERIFY_REPORT.md)
+> 当前进度：**M1** ✓ · **M2** ✓ · **小场地方形路径**（`chassis-square-field` / `5333121`）RTT 验收 ✓  
+> **下一步**：**标定**（几何 + 融合 + 尺量 1×1m 闭合）→ 见 [Goal/PROJECT_PROGRESS.md](../../Goal/PROJECT_PROGRESS.md) §5.1  
+> 相关文档：[观测通道选型](OBSERVABILITY_JLINK_RTT_VS_DAP_SERIAL.md) · [T3 标定指南](../../Task/T3_Odometry/CALIBRATION_GUIDE.md)
 
 ---
 
@@ -46,39 +47,44 @@ cd <工程根目录>
 
 未通过 A2 前：**field 仍以 USART1 串口为主日志**，不要关 `GC_LOG_USART1`。
 
-### 阶段 A 之后：现场看底盘逆解（DAP-RTT）
-
-上电后 T4 会 **前进 500 RPM + 航向 PID**，`Chassis_SetVelocity` 每秒约 1 条 IK 日志（四轮 rpm）。
+### 阶段 A′ — 小场地方形（已完成运动层验收）
 
 ```powershell
-# 推荐：编译(含 IK 日志) + 烧录 + RTT 90s + 门禁
-.\workflow\scripts\validate.ps1 -Profile chassis-ik-field -Probe DAPLink
-
-# 仅观测、无门禁（可加长 -Seconds）
-.\workflow\scripts\field-dap-rtt-observe.ps1 -Flash -Seconds 120
+.\workflow\scripts\build.ps1 -Preset Debug -ChassisSquarePath
+.\workflow\scripts\field-dap-rtt-observe.ps1 -Flash -Seconds 50 -ConnectDelaySec 3
+# 或门禁：.\workflow\scripts\validate.ps1 -Profile chassis-square-field -Probe DAPLink -Build
 ```
 
-RTT 里关注 **Terminal 7（T4）** 或过滤：
+RTT 期望：`square path complete`，四轮 `turn settled=1`，转角残差约 **&lt;1°**。参考 `Logkeeper/field-observe-20260531-084336.log`。
 
-- `[T4] IK vx= vy= wz= -> rpm FL= FR= RL= RR=` — 麦轮逆解输出  
-- `[T4] yaw= target= err= wz=` — 航向环给出的 `wz` 修正  
-
-**安全**：车轮会转；场地留空。`MOV_VEL`（Pi USB）**尚未接 T4**，不能靠 Pi 指令看 IK，只能用本档案上电演示。
-
-台架对照：`validate.ps1 -Profile chassis-yaw-control -Probe JLink`（同固件选项，J-Link RTT）。
+**注意**：此为 **陀螺仪定时方形**，不等于 Plan 的 **尺量 1×1m 里程计闭合**。
 
 ---
 
-### 阶段 B — 业务闭环（与观测并行）
+### 阶段 B — 标定（当前主战场，1～2 周）
+
+| # | 任务 | 命令/文档 | 验收 |
+|---|------|-----------|------|
+| B0 | 几何 **R / L / W** | 卷尺 → `T3_Odometry.c` 中 `ODOM_*` 宏 | 记录表归档 |
+| B1 | 静止漂移 | `validate.ps1 -Profile odom-fusion -Probe JLink` | 5 min 漂移 ≤0.5° |
+| B2 | `eps_v_mps` | [CALIBRATION_GUIDE.md](../../Task/T3_Odometry/CALIBRATION_GUIDE.md) §2 | 写入 `chassis_odom.c` |
+| B3 | **尺量 1×1m 闭合**（4 圈） | Plan 00 §1.7 | 起终点 ≤5 cm |
+| B4 | IMU 复标（可选） | `imu-gyro-calibrate` profile | T1 静止 `gz≈0` |
+| B5 | DAP 融合复现 | 新建 `odom-fusion-field`（待建） | 跟车跑通 B1/B2 |
+
+台架 IK/航向演示（非方形）：`chassis-ik-field` / `chassis-yaw-control` profile。
+
+---
+
+### 阶段 C — 业务闭环（标定并行或紧随其后）
 
 | # | 任务 | 说明 |
 |---|------|------|
-| B1 | **MOV_VEL → T4** 在 `pi_protocol_dispatch` 落地 | 大范围跟 Pi 战术的前提 |
-| B2 | 台架 **J-Link** 跑 `odom-fusion` 抠 `alpha` / `eps_v` | 小范围 0～10 cm |
-| B3 | 新增 **`odom-fusion-field`** profile（复制 `odom-fusion` + `backend: openocd-rtt` + `Probe DAPLink`） | M2 模式复用 |
-| B4 | 1 m / 3 m 重复性：台架 J-Link 调通 → field DAP 复现 | 见观测选型文档 §2 |
+| C1 | **MOV_VEL → T4** 在 `pi_protocol_dispatch` 落地 | 标定 B2 后可改 Pi 指令测速 |
+| C2 | **`EVT_POSE` 50Hz** T3→T5 | Pi 战术前提 |
+| C3 | T7 简化航点 / `MOV_CRUISE_TO` | Phase1 入口 |
 
-### 阶段 C — M3 / M4（A2 稳定后再做）
+### 阶段 D — M3 / M4（A2 稳定后再做）
 
 | 阶段 | 内容 | 验收 |
 |------|------|------|
@@ -94,7 +100,8 @@ RTT 里关注 **Terminal 7（T4）** 或过滤：
 | `can-smoke` | JLink | `jlink`（默认） | 台架 / CI |
 | `can-smoke-field` | DAPLink | `openocd-rtt` | 无线 DAP 现场 |
 | `odom-fusion` | JLink | `jlink` | 静止漂移 / 融合 |
-| `odom-fusion-field` | DAPLink | `openocd-rtt`（**待建**） | 跟车融合 |
+| `chassis-square-field` | DAPLink | `openocd-rtt` | 小场地方形（烧录即采 RTT） |
+| `odom-fusion-field` | DAPLink | `openocd-rtt`（**待建**） | 跟车融合标定 |
 
 | 脚本 | 用途 |
 |------|------|
