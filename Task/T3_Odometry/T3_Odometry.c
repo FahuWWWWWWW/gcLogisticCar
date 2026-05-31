@@ -23,6 +23,10 @@
 #ifndef ODOM_W_HALF_M
 #define ODOM_W_HALF_M (129.0f / 1000.0f)
 #endif
+/* C5 尺量：前进 302cm/左移 315cm（目标 100cm），里程计约 1m → 轮速积分×此系数 */
+#ifndef ODOM_TRACK_SCALE
+#define ODOM_TRACK_SCALE 1.0f
+#endif
 
 #define T3_ODOM_HZ 100U
 #define T3_LOG_INTERVAL_MS 500U
@@ -41,11 +45,12 @@ void T3_Odometry_Task(void *argument)
   ChassisOdom_Init(&odom, ODOM_L_HALF_M, ODOM_W_HALF_M, ODOM_WHEEL_R_M);
   ChassisOdom_SetDt(&odom, 1.0f / (float)T3_ODOM_HZ);
 
-  RTT_LOG_T3("[T3] Odometry %.0f Hz (IMU + T2 wheels) geom R=%.1fmm L=%.0f W=%.0f\n",
+  RTT_LOG_T3("[T3] Odometry %.0f Hz (IMU + T2 wheels) geom R=%.1fmm L=%.0f W=%.0f track_scale=%.3f\n",
              (double)T3_ODOM_HZ,
              (double)(ODOM_WHEEL_R_M * 1000.0f),
              (double)(ODOM_L_HALF_M * 2000.0f),
-             (double)(ODOM_W_HALF_M * 2000.0f));
+             (double)(ODOM_W_HALF_M * 2000.0f),
+             (double)ODOM_TRACK_SCALE);
 
   osDelay(300);
 
@@ -55,7 +60,19 @@ void T3_Odometry_Task(void *argument)
     OdomState_t snap;
     float v_wheel[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 
-    (void)T2_GetWheelSpeedMps(v_wheel);
+    if (T2_GetWheelSpeedMps(v_wheel))
+    {
+      for (uint8_t wi = 0U; wi < 4U; wi++)
+      {
+        v_wheel[wi] *= ODOM_TRACK_SCALE;
+      }
+    }
+
+    if (OdomState_ConsumeResetPending() != 0U)
+    {
+      ChassisOdom_ResetPose(&odom, 0.0f, 0.0f, 0.0f);
+      RTT_LOG_T3("[T3] odom pose reset to (0,0,0)\n");
+    }
 
     if (BSP_IMU_GetPose(&imu))
     {

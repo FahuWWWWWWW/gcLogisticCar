@@ -24,4 +24,8 @@ void OdomState_Init(void);
 void OdomState_Update(const OdomState_t *state);
 bool OdomState_Get(OdomState_t *state);
 
+/** T4/C5：请求 T3 将积分位姿清零（下一周期生效） */
+void OdomState_RequestReset(void);
+uint8_t OdomState_ConsumeResetPending(void);
+
 #endif

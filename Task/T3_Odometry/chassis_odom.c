@@ -50,7 +50,7 @@ void ChassisOdom_Init(ChassisOdom_t *odom, float L_half_m, float W_half_m, float
   /* 滤波参数（Plan 推荐值） */
   odom->alpha = 0.95f;
   odom->eps_theta_rad = DEG2RAD * 0.5f; /* 0.5° */
-  odom->eps_v_mps = 0.30f;              /* 需根据最大速度标定 */
+  odom->eps_v_mps = 0.044f;             /* C4 2026-05-31: 0.3*max(vx,vy), vmax≈0.145 m/s */
   odom->beta_slip = 0.5f;
 
   /* 状态量初始化 */
@@ -84,6 +84,21 @@ void ChassisOdom_SetDt(ChassisOdom_t *odom, float dt_s)
   {
     odom->dt_s = dt_s;
   }
+}
+
+void ChassisOdom_ResetPose(ChassisOdom_t *odom, float x_m, float y_m, float theta_rad)
+{
+  if (odom == NULL)
+  {
+    return;
+  }
+  odom->x_m = x_m;
+  odom->y_m = y_m;
+  odom->theta_rad = theta_rad;
+  odom->vx_b = 0.0f;
+  odom->vy_b = 0.0f;
+  odom->slip_counter = 0U;
+  odom->fault_flag = 0U;
 }
 
 void ChassisOdom_UpdateImu(ChassisOdom_t *odom, float yaw_deg_cont, float omega_dps)

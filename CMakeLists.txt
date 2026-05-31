@@ -54,6 +54,8 @@ set(GC_TASK_EXTRA_SOURCES
     Task/T4_Chassis_Ctrl/chassis_drive.c
     Task/T4_Chassis_Ctrl/chassis_bench.c
     Task/T4_Chassis_Ctrl/chassis_square_path.c
+    Task/T4_Chassis_Ctrl/chassis_calib_c4.c
+    Task/T4_Chassis_Ctrl/chassis_calib_c5.c
 )
 
 list(APPEND GC_TASK_INCLUDE_DIRS Task/T5_Comm/pi_protocol)
@@ -99,6 +101,8 @@ option(GC_FOUR_MOTOR_MMCL_TEST "上电四轮 MMCL 同步试转（T4 专测，T2 
 option(GC_CAN_SMOKE_SPIN "can-smoke：上电 F6 四轮同步试转并采样 S_VEL（T2 延后轮询）" OFF)
 option(GC_CHASSIS_YAW_CONTROL "上电 T4 姿态控制 500RPM（勿与 MMCL 测试同开）" OFF)
 option(GC_CHASSIS_SQUARE_PATH "上电 T4 小场地 10s 方形路径（陀螺仪航向）" OFF)
+option(GC_CHASSIS_CALIB_C4 "上电 T4 C4 分档 RPM 测速（标定 eps_v）" OFF)
+option(GC_CHASSIS_CALIB_C5 "上电 T4 C5 1m 方形闭合（尺量验收）" OFF)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE)
 if(GC_EMM_API_TEST)
     target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE T2_EMM_API_TEST_ON_BOOT=1)
@@ -119,6 +123,24 @@ elseif(GC_FOUR_MOTOR_PROBE)
     target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
         T2_BENCH_SINGLE_MOTOR=0
         T4_CHASSIS_BENCH_PROBE_ON_BOOT=1)
+elseif(GC_CHASSIS_CALIB_C5)
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
+        T2_BENCH_SINGLE_MOTOR=0
+        T4_CHASSIS_CALIB_C5_ON_BOOT=1
+        GC_CHASSIS_IK_RTT_LOG=1
+        T4_CALIB_C5_BOOT_DELAY_MS=2800
+        T5_LEG_RPM=50
+        ODOM_TRACK_SCALE=4.094
+        CHASSIS_MOTOR_DIR_INVERT_FR=1
+        CHASSIS_MOTOR_DIR_INVERT_RR=1)
+elseif(GC_CHASSIS_CALIB_C4)
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
+        T2_BENCH_SINGLE_MOTOR=0
+        T4_CHASSIS_CALIB_C4_ON_BOOT=1
+        GC_CHASSIS_IK_RTT_LOG=1
+        T4_CALIB_C4_BOOT_DELAY_MS=2800
+        CHASSIS_MOTOR_DIR_INVERT_FR=1
+        CHASSIS_MOTOR_DIR_INVERT_RR=1)
 elseif(GC_CHASSIS_SQUARE_PATH)
     target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
         T2_BENCH_SINGLE_MOTOR=0
@@ -140,7 +162,9 @@ elseif(GC_CHASSIS_YAW_CONTROL)
         GC_CHASSIS_IK_RTT_LOG=1
         T4_CHASSIS_YAW_FORWARD_RPM=22)
 elseif(GC_FOUR_WHEEL)
-    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE T2_BENCH_SINGLE_MOTOR=0)
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
+        T2_BENCH_SINGLE_MOTOR=0
+        ODOM_TRACK_SCALE=4.094)
 endif()
 
 list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)

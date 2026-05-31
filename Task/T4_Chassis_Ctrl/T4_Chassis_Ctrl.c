@@ -7,6 +7,8 @@
 #include "chassis_drive.h"
 #include "chassis_bench.h"
 #include "chassis_square_path.h"
+#include "chassis_calib_c4.h"
+#include "chassis_calib_c5.h"
 #include "pid_controller.h"
 #include "emm_api_test.h"
 #include "bsp_imu.h"
@@ -21,6 +23,12 @@
 #endif
 #ifndef T4_CHASSIS_SQUARE_ON_BOOT
 #define T4_CHASSIS_SQUARE_ON_BOOT 0
+#endif
+#ifndef T4_CHASSIS_CALIB_C4_ON_BOOT
+#define T4_CHASSIS_CALIB_C4_ON_BOOT 0
+#endif
+#ifndef T4_CHASSIS_CALIB_C5_ON_BOOT
+#define T4_CHASSIS_CALIB_C5_ON_BOOT 0
 #endif
 #ifndef T4_CHASSIS_BENCH_SPIN_ON_BOOT
 #define T4_CHASSIS_BENCH_SPIN_ON_BOOT 0
@@ -122,7 +130,8 @@ void T4_Chassis_Ctrl_Task(void *argument)
   Chassis_Bench_RunBoot();
 #endif
 
-#if (T4_CHASSIS_SQUARE_ON_BOOT != 0) || (T4_CHASSIS_YAW_ON_BOOT != 0)
+#if (T4_CHASSIS_SQUARE_ON_BOOT != 0) || (T4_CHASSIS_YAW_ON_BOOT != 0) || \
+    (T4_CHASSIS_CALIB_C4_ON_BOOT != 0) || (T4_CHASSIS_CALIB_C5_ON_BOOT != 0)
   RTT_LOG_T4("[T4] Waiting for IMU ready...\n");
   while (!BSP_IMU_IsLinkOk())
   {
@@ -131,7 +140,31 @@ void T4_Chassis_Ctrl_Task(void *argument)
   RTT_LOG_T4("[T4] IMU ready\n");
 #endif
 
-#if (T4_CHASSIS_SQUARE_ON_BOOT != 0)
+#if (T4_CHASSIS_CALIB_C5_ON_BOOT != 0)
+#ifndef T4_CALIB_C5_BOOT_DELAY_MS
+#define T4_CALIB_C5_BOOT_DELAY_MS 2800U
+#endif
+  RTT_LOG_T4("[T4] calib C5 boot delay %ums (keep still at START corner, T1 sw-zero)\n",
+             (unsigned)T4_CALIB_C5_BOOT_DELAY_MS);
+  osDelay(T4_CALIB_C5_BOOT_DELAY_MS);
+  Chassis_CalibC5_Run();
+  for (;;)
+  {
+    osDelay(1000);
+  }
+#elif (T4_CHASSIS_CALIB_C4_ON_BOOT != 0)
+#ifndef T4_CALIB_C4_BOOT_DELAY_MS
+#define T4_CALIB_C4_BOOT_DELAY_MS 2800U
+#endif
+  RTT_LOG_T4("[T4] calib C4 boot delay %ums (keep still, T1 sw-zero)\n",
+             (unsigned)T4_CALIB_C4_BOOT_DELAY_MS);
+  osDelay(T4_CALIB_C4_BOOT_DELAY_MS);
+  Chassis_CalibC4_Run();
+  for (;;)
+  {
+    osDelay(1000);
+  }
+#elif (T4_CHASSIS_SQUARE_ON_BOOT != 0)
 #ifndef T4_SQUARE_BOOT_DELAY_MS
 #define T4_SQUARE_BOOT_DELAY_MS 3500U
 #endif

@@ -7,8 +7,11 @@
 
 #include "pi_protocol.h"
 #include "comm_led.h"
+#include "chassis_drive.h"
 #include "rtt_channel.h"
 #include <string.h>
+
+static uint8_t s_chassis_enabled = 0U;
 
 void RPI_Proto_Dispatch(const rpi_proto_frame_t *frame)
 {
@@ -59,8 +62,35 @@ void RPI_Proto_Dispatch(const rpi_proto_frame_t *frame)
         break;
 
     case RPI_CMD_MOV_VEL:
+        if (frame->payload_len >= 12U) {
+            float vx = RPI_DecodeFloat(&frame->payload[0]);
+            float vy = RPI_DecodeFloat(&frame->payload[4]);
+            float wz = RPI_DecodeFloat(&frame->payload[8]);
+            if (s_chassis_enabled == 0U) {
+                Chassis_SetEnableAll(true);
+                s_chassis_enabled = 1U;
+            }
+            Chassis_SetVelocity(vx, vy, wz);
+            RTT_LogPrintf(RTT_TERM_TASK,
+                          "[PI] MOV_VEL vx=%.1f vy=%.1f wz=%.1f (RPM)\r\n",
+                          (double)vx, (double)vy, (double)wz);
+        }
+        RPI_Proto_SendACK(frame->cmd, frame->seq, 0);
+        break;
+
     case RPI_CMD_MOV_STOP:
+        Chassis_SetVelocity(0.0f, 0.0f, 0.0f);
+        RTT_LogPrintf(RTT_TERM_TASK, "[PI] MOV_STOP\r\n");
+        RPI_Proto_SendACK(frame->cmd, frame->seq, 0);
+        break;
+
     case RPI_CMD_MOV_ESTOP:
+        Chassis_EStop();
+        s_chassis_enabled = 0U;
+        RTT_LogPrintf(RTT_TERM_TASK, "[PI] MOV_ESTOP\r\n");
+        RPI_Proto_SendACK(frame->cmd, frame->seq, 0);
+        break;
+
     case RPI_CMD_MOV_SERVO_ERR:
         RPI_Proto_SendACK(frame->cmd, frame->seq, 0);
         break;

@@ -51,4 +51,7 @@ void ChassisOdom_UpdateImu(ChassisOdom_t *odom, float yaw_deg_cont, float omega_
 void ChassisOdom_UpdateWheels(ChassisOdom_t *odom, const float v_wheel_mps[4]);
 void ChassisOdom_Step(ChassisOdom_t *odom);
 
+/** 将位姿重置为给定值（不破坏 IMU unwrap 状态） */
+void ChassisOdom_ResetPose(ChassisOdom_t *odom, float x_m, float y_m, float theta_rad);
+
 #endif
