@@ -34,6 +34,7 @@ Task/T{N}_{Name}/
 | `T6_Arm_Ctrl` | T6_Arm_Ctrl | 机械臂 |
 | `T7_Path_Exec` | T7_Path_Exec | 路径执行 |
 | `T8_Display` | T8_Display | 显示 |
+| `T10_GM65_Scan` | T10_GM65_Scan | GM65 二维码扫描 |
 
 ## T5_Comm 附加模块
 

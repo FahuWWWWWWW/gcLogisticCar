@@ -163,7 +163,7 @@ static int8_t CDC_Init_FS(void)
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, UserRxBufferFS);
   
   /* 仅枚举完成；等主机 SET_LINE_CODING/DTR 后再 SetConnected(1) */
-  RTT_LogPrintf(RTT_TERM_TASK, "USB CDC Init (await host DTR)\r\n");
+  RTT_LogPrintf(RTT_TERM_T5, "USB CDC Init (await host DTR)\r\n");
 
   return (USBD_OK);
   /* USER CODE END 3 */
@@ -177,7 +177,18 @@ static int8_t CDC_DeInit_FS(void)
 {
   /* USER CODE BEGIN 4 */
   USB_CDC_SetConnected(0);
-  RTT_LogPrintf(RTT_TERM_TASK, "USB CDC DeInit - USB Disconnected\r\n");
+
+  if (g_cdc_tx_sem != NULL) {
+    xSemaphoreGive(g_cdc_tx_sem);
+  }
+  if (g_cdc_rx_stream != NULL) {
+    xStreamBufferReset(g_cdc_rx_stream);
+  }
+  if (g_cdc_tx_stream != NULL) {
+    xStreamBufferReset(g_cdc_tx_stream);
+  }
+
+  RTT_LogPrintf(RTT_TERM_T5, "USB CDC DeInit - USB Disconnected (recovered)\r\n");
   return (USBD_OK);
   /* USER CODE END 4 */
 }
@@ -302,17 +313,7 @@ static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
   
   BaseType_t xHigherPriorityTaskWoken = pdFALSE;
   
-  /* 调试：记录接收到的数据 */
-  if (Len != NULL && *Len > 0) {
-    RTT_LogPrintf(RTT_TERM_LOG, "[CDC_RX] Received %lu bytes: ", *Len);
-    for (uint32_t i = 0; i < (*Len < 8 ? *Len : 8); i++) {
-      RTT_LogPrintf(RTT_TERM_LOG, "%02X ", Buf[i]);
-    }
-    if (*Len > 8) RTT_LogPrintf(RTT_TERM_LOG, "...");
-    RTT_LogPrintf(RTT_TERM_LOG, "\r\n");
-  }
-  
-  /* 数据写入 RX 流缓冲，不做任何耗时操作 */
+  /* 数据写入 RX 流缓冲 - ISR 内不做 hex dump（耗时） */
   if (g_cdc_rx_stream != NULL && Len != NULL && *Len > 0) {
     xStreamBufferSendFromISR(g_cdc_rx_stream, Buf, (size_t)*Len,
                             &xHigherPriorityTaskWoken);
@@ -345,13 +346,6 @@ uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len)
 {
   uint8_t result = USBD_OK;
   /* USER CODE BEGIN 7 */
-  
-  RTT_LogPrintf(RTT_TERM_LOG, "[CDC_TX] Transmitting %u bytes: ", Len);
-  for (uint16_t i = 0; i < (Len < 8 ? Len : 8); i++) {
-    RTT_LogPrintf(RTT_TERM_LOG, "%02X ", Buf[i]);
-  }
-  if (Len > 8) RTT_LogPrintf(RTT_TERM_LOG, "...");
-  RTT_LogPrintf(RTT_TERM_LOG, "\r\n");
   
   USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef*)hUsbDeviceFS.pClassData;
   if (hcdc->TxState != 0){

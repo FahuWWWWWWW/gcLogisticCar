@@ -1,15 +1,17 @@
 /**
  * @file    chassis_bench.c
- * @brief   T4 台架：四轮读参、顺序试转、MMCL/F6 同步试转（workflow 门禁）
+ * @brief   T4 ?????????????MMCL/F6 ?????workflow ???
  */
 
 #include "chassis_bench.h"
 #include "chassis_drive.h"
 #include "bsp_can.h"
 #include "bsp_zdt_motor.h"
+#include "bsp_imu.h"
 #include "rtt_channel.h"
 #include "cmsis_os.h"
 #include <string.h>
+#include <math.h>
 
 #ifndef T4_CHASSIS_BENCH_SYNC_ON_BOOT
 #define T4_CHASSIS_BENCH_SYNC_ON_BOOT 0
@@ -23,9 +25,13 @@
 #ifndef T4_CHASSIS_BENCH_SPIN_ON_BOOT
 #define T4_CHASSIS_BENCH_SPIN_ON_BOOT 0
 #endif
+#ifndef T4_CHASSIS_BENCH_IK_ON_BOOT
+#define T4_CHASSIS_BENCH_IK_ON_BOOT 0
+#endif
 
 #if (T4_CHASSIS_BENCH_SYNC_ON_BOOT != 0) || (T4_CHASSIS_BENCH_SEQ_ON_BOOT != 0) || \
-    (T4_CHASSIS_BENCH_PROBE_ON_BOOT != 0) || (T4_CHASSIS_BENCH_SPIN_ON_BOOT != 0)
+    (T4_CHASSIS_BENCH_PROBE_ON_BOOT != 0) || (T4_CHASSIS_BENCH_SPIN_ON_BOOT != 0) || \
+    (T4_CHASSIS_BENCH_IK_ON_BOOT != 0)
 volatile uint8_t g_chassis_bench_done = 0U;
 #else
 volatile uint8_t g_chassis_bench_done = 1U;
@@ -239,7 +245,6 @@ void Chassis_Bench_RunReadProbe(void)
         pos_deg = -pos_deg;
       }
       hit |= 0x10U;
-      RTT_LOG_T4("[T4]   CPOS=%.2f deg\n", (double)pos_deg);
     }
     else
     {
@@ -333,12 +338,6 @@ static bool bench_run_one_sequential(uint8_t motor_id)
   }
 
   g_chassis_bench_seq_peak_rpm = peak_rpm;
-  RTT_LOG_T4("[T4] bench seq motor=0x%02X %s peak_rpm=%u saw_rpm>0=%u pos_deg=%.2f\n",
-             (unsigned)motor_id,
-             saw_motion ? "PASS" : "FAIL",
-             (unsigned)peak_rpm,
-             saw_motion ? 1U : 0U,
-             (double)pos_deg);
   return saw_motion;
 }
 
@@ -616,10 +615,226 @@ bool Chassis_Bench_RunSyncDriveTest(void)
   return (pass_mask == 0x0FU);
 }
 
+static double bench_get_yaw(void)
+{
+  IMU_Data_t imu;
+  if (BSP_IMU_GetData(&imu) && imu.valid)
+  {
+    return (double)imu.yaw_deg_cont;
+  }
+  return -999.0;
+}
+
+/* ??? yaw ?????RPM/deg */
+#ifndef IK_YAW_KP
+#define IK_YAW_KP 4.0f
+#endif
+#ifndef IK_YAW_WMAX
+#define IK_YAW_WMAX 30.0f
+#endif
+
+/* ??? yaw ???deg/s per RPM ??????? P ??????? */
+#ifndef IK_ROT_SCALE
+#define IK_ROT_SCALE 0.70f
+#endif
+#ifndef IK_ROT_KP
+#define IK_ROT_KP 3.0f
+#endif
+#ifndef IK_ROT_WMAX
+#define IK_ROT_WMAX 90.0f
+#endif
+#ifndef IK_ROT_BRAKE_MS
+#define IK_ROT_BRAKE_MS 400U
+#endif
+#ifndef IK_ROT_RAMP_DEG
+#define IK_ROT_RAMP_DEG 140.0f
+#endif
+#ifndef IK_ROT_ACC
+#define IK_ROT_ACC 120U
+#endif
+
+static float bench_yaw_error(double target, double current)
+{
+  double err = target - current;
+  while (err > 180.0)
+  {
+    err -= 360.0;
+  }
+  while (err < -180.0)
+  {
+    err += 360.0;
+  }
+  return (float)err;
+}
+
+static void bench_run_ik_step(const char *label, float vx, float vy, float wz, uint32_t duration_ms)
+{
+  double yaw_before = bench_get_yaw();
+
+  /* ???????????????? yaw ?? */
+  if (fabs(wz) < 0.1f && fabs(vx) + fabs(vy) > 0.1f)
+  {
+    double target_yaw = yaw_before;
+    uint32_t step_tick = osKernelGetTickCount();
+    uint32_t elapsed;
+    uint32_t log_div = 0U;
+    for (;;)
+    {
+      double yaw_now = bench_get_yaw();
+      float err = bench_yaw_error(target_yaw, yaw_now);
+      /* ?? wz>0 ? IMU yaw ???CCW????????? */
+      float wz_corr = -IK_YAW_KP * err;
+      if (wz_corr > IK_YAW_WMAX)
+      {
+        wz_corr = IK_YAW_WMAX;
+      }
+      else if (wz_corr < -IK_YAW_WMAX)
+      {
+        wz_corr = -IK_YAW_WMAX;
+      }
+      Chassis_SetVelocityRpm(vx, vy, wz_corr);
+
+      osDelay(20);
+      elapsed = osKernelGetTickCount() - step_tick;
+      if (elapsed >= duration_ms)
+      {
+        break;
+      }
+    }
+  }
+  else
+  {
+    if (fabs(wz) > 0.1f)
+    {
+      /* ???????? yaw ??????????? */
+      double sign = (wz > 0.0f) ? 1.0 : -1.0;
+      double target_final = yaw_before + sign * fabs((double)wz) * ((double)duration_ms / 1000.0) * (double)IK_ROT_SCALE;
+      uint32_t step_tick = osKernelGetTickCount();
+      uint32_t elapsed;
+      uint32_t log_div = 0U;
+      for (;;)
+      {
+        elapsed = osKernelGetTickCount() - step_tick;
+        if (elapsed >= duration_ms)
+        {
+          break;
+        }
+
+        double yaw_now = bench_get_yaw();
+        float wz_cmd;
+
+        if (elapsed + IK_ROT_BRAKE_MS >= duration_ms)
+        {
+          /* ???????????????? */
+          float brake_rpm = fabs(wz) * 0.5f;
+          if (brake_rpm > 60.0f)
+          {
+            brake_rpm = 60.0f;
+          }
+          wz_cmd = -(float)sign * brake_rpm;
+        }
+        else
+        {
+          /* ???????????????????????
+             wz>0 ??? yaw ???????????
+             ??????????????? ?180? ?????? */
+          float remaining = (float)(target_final - yaw_now);
+          float ramp = fabsf(remaining) / IK_ROT_RAMP_DEG;
+          if (ramp > 1.0f)
+          {
+            ramp = 1.0f;
+          }
+          wz_cmd = -IK_ROT_WMAX * ramp * ((remaining >= 0.0f) ? 1.0f : -1.0f);
+        }
+
+        Chassis_SetVelocityExRpm(vx, vy, wz_cmd, IK_ROT_ACC);
+
+        osDelay(20);
+      }
+
+      /* ????????????????????????????? */
+      for (uint32_t i = 0U; i < 100U; i++)
+      {
+        float gz = BSP_IMU_GetGyroZ();
+        if (fabsf(gz) < 5.0f)
+        {
+          break;
+        }
+        float brake_wz = gz * 1.5f;
+        if (brake_wz > 60.0f)
+        {
+          brake_wz = 60.0f;
+        }
+        else if (brake_wz < -60.0f)
+        {
+          brake_wz = -60.0f;
+        }
+        Chassis_SetVelocityExRpm(0.0f, 0.0f, brake_wz, IK_ROT_ACC);
+        osDelay(20);
+      }
+      Chassis_SetVelocity(0.0f, 0.0f, 0.0f);
+    }
+    else
+    {
+      Chassis_SetVelocityRpm(vx, vy, wz);
+      osDelay(duration_ms);
+    }
+  }
+
+  double yaw_after = bench_get_yaw();
+}
+
+static bool Chassis_Bench_RunIkSequence(void)
+{
+  RTT_LOG_T4("[T4] ======== IK Sequence Start ========\n");
+
+  RTT_LOG_T4("[T4] Wait IMU...\n");
+  if (!BSP_IMU_IsLinkOk())
+  {
+    uint32_t imu_wait = osKernelGetTickCount();
+    while (!BSP_IMU_IsLinkOk() && (osKernelGetTickCount() - imu_wait) < pdMS_TO_TICKS(5000U))
+    {
+      osDelay(100);
+    }
+  }
+
+  RTT_LOG_T4("[T4] Setup: enable all motors\n");
+  Chassis_SetEnableAll(true);
+  osDelay(500);
+
+  const uint32_t STEP_MS = 3000U;
+  const uint32_t ROT_STEP_MS = 4000U;
+  const uint32_t PAUSE_MS = 1000U;
+  const float IK_RPM = 120.0f;
+  const float ROT_RPM = 90.0f;
+
+  /* Forward / Backward */
+  bench_run_ik_step("FWD",  IK_RPM,      0.0f, 0.0f, STEP_MS);
+  bench_run_ik_step("STOP", 0.0f,        0.0f, 0.0f, PAUSE_MS);
+  bench_run_ik_step("BWD", -IK_RPM,      0.0f, 0.0f, STEP_MS);
+  bench_run_ik_step("STOP", 0.0f,        0.0f, 0.0f, PAUSE_MS);
+
+  /* Strafe Left / Right */
+  bench_run_ik_step("STF_L", 0.0f,       IK_RPM, 0.0f, STEP_MS);
+  bench_run_ik_step("STOP",  0.0f,        0.0f, 0.0f, PAUSE_MS);
+  bench_run_ik_step("STF_R", 0.0f,      -IK_RPM, 0.0f, STEP_MS);
+  bench_run_ik_step("STOP",  0.0f,        0.0f, 0.0f, PAUSE_MS);
+
+  /* Rotate CW / CCW */
+  bench_run_ik_step("ROT_CW",  0.0f,      0.0f,  ROT_RPM, ROT_STEP_MS);
+  bench_run_ik_step("STOP",    0.0f,      0.0f,  0.0f,    PAUSE_MS);
+  bench_run_ik_step("ROT_CCW", 0.0f,      0.0f, -ROT_RPM, ROT_STEP_MS);
+  bench_run_ik_step("STOP",    0.0f,      0.0f,  0.0f,    PAUSE_MS);
+
+  RTT_LOG_T4("[T4] ======== IK Sequence Complete ========\n");
+  return true;
+}
+
 void Chassis_Bench_RunBoot(void)
 {
 #if (T4_CHASSIS_BENCH_PROBE_ON_BOOT != 0) || (T4_CHASSIS_BENCH_SEQ_ON_BOOT != 0) || \
-    (T4_CHASSIS_BENCH_SYNC_ON_BOOT != 0) || (T4_CHASSIS_BENCH_SPIN_ON_BOOT != 0)
+    (T4_CHASSIS_BENCH_SYNC_ON_BOOT != 0) || (T4_CHASSIS_BENCH_SPIN_ON_BOOT != 0) || \
+    (T4_CHASSIS_BENCH_IK_ON_BOOT != 0)
   g_chassis_bench_done = 0U;
 #endif
 
@@ -631,8 +846,11 @@ void Chassis_Bench_RunBoot(void)
   (void)Chassis_Bench_RunSyncDriveTest();
 #elif (T4_CHASSIS_BENCH_SPIN_ON_BOOT != 0)
   (void)Chassis_Bench_RunSpinSmoke();
+#elif (T4_CHASSIS_BENCH_IK_ON_BOOT != 0)
+  (void)Chassis_Bench_RunIkSequence();
 #endif
 
   g_chassis_bench_done = 1U;
   RTT_LOG_T4("[T4] chassis bench done\n");
 }
+

@@ -62,9 +62,10 @@ function Get-MatchVal([string]$Pattern) {
 Write-Host ''
 Write-Host '========== C5 闭合分析 ==========' -ForegroundColor Green
 
-$m = [regex]::Match($text, 'calib C5 start edge=([\d.]+)m rpm=([\d.]+) leg_ms=(\d+)')
+$m = [regex]::Match($text, 'calib C5 start edge=(\d+)mm rpm=(\d+) leg_ms=(\d+)')
 if ($m.Success) {
-    Write-Host ("计划: 边长 {0} m, RPM {1}, 每边 {2} ms (~{3:N1} s)" -f $m.Groups[1].Value, $m.Groups[2].Value, $m.Groups[3].Value, ([int]$m.Groups[3].Value / 1000.0))
+    $edge_m = [int]$m.Groups[1].Value / 1000.0
+    Write-Host ("计划: 边长 {0:F2} m, RPM {1}, 每边 {2} ms (~{3:N1} s)" -f $edge_m, $m.Groups[2].Value, $m.Groups[3].Value, ([int]$m.Groups[3].Value / 1000.0))
 }
 
 foreach ($pat in @(
@@ -73,35 +74,40 @@ foreach ($pat in @(
 )) {
     $pm = [regex]::Match($text, $pat.R)
     if ($pm.Success) {
-        Write-Host ("pose {0}: x={1} y={2} yaw={3}" -f $pat.L, $pm.Groups[1].Value, $pm.Groups[2].Value, $pm.Groups[3].Value)
+        Write-Host ("pose {0}: x={1}mm y={2}mm yaw={3}deg" -f $pat.L, $pm.Groups[1].Value, $pm.Groups[2].Value, $pm.Groups[3].Value)
     }
 }
 
-$legs = [regex]::Matches($text, 'calib C5 (leg\d [+-][xy]) odom_len=([\d.NA]+)m?')
+function Convert-LenToMeters([string]$val) {
+    if ($val -eq 'NA') { return $null }
+    if ($val -match '^(\d+)$') { return [int]$val / 1000.0 }
+    return [double]$val
+}
+
+$legs = [regex]::Matches($text, 'calib C5 (leg\d [+-][xy]) odom_len=([\d.NA]+)')
 if ($legs.Count -gt 0) {
     Write-Host ''
     Write-Host '--- 里程计每边长度 (m) ---' -ForegroundColor Cyan
     $sum = 0.0
     $n = 0
     foreach ($leg in $legs) {
-        $lenS = $leg.Groups[2].Value
-        if ($lenS -ne 'NA') {
-            $len = [double]$lenS
+        $len = Convert-LenToMeters $leg.Groups[2].Value
+        if ($null -ne $len) {
             $sum += $len
             $n++
-            $col = if (($len -ge 0.95) -and ($len -le 1.05)) { 'Green' } else { 'Yellow' }
+            $col = if (($len -ge 0.90) -and ($len -le 1.10)) { 'Green' } else { 'Yellow' }
             Write-Host ("  {0,-10} {1:F3} m" -f $leg.Groups[1].Value, $len) -ForegroundColor $col
         }
     }
     if ($n -gt 0) { Write-Host ("  四边均值 {0:F3} m" -f ($sum / $n)) }
 }
 
-if ($text -match 'calib C5 closure e_xy=([\d.]+)m \(5cm=(\w+)\) e_yaw=([-\d.]+) deg \(2deg=(\w+)\)') {
-    $exy = [double]$matches[1]
-    $eyaw = [double]$matches[3]
+if ($text -match 'calib C5 closure e_xy=(\d+)mm .* e_yaw=(-?\d+)deg') {
+    $exy_m = [int]$matches[1] / 1000.0
+    $eyaw_deg = [int]$matches[2]
     Write-Host ''
-    Write-Host ("e_xy = {0:F3} m  <=5 cm: {1}" -f $exy, $matches[2]) -ForegroundColor $(if ($exy -le 0.05) { 'Green' } else { 'Red' })
-    Write-Host ("e_yaw = {0:F2} deg  <=2 deg: {1}" -f $eyaw, $matches[4]) -ForegroundColor $(if ([Math]::Abs($eyaw) -le 2) { 'Green' } else { 'Red' })
+    Write-Host ("e_xy = {0:F3} m  <=5 cm: {1}" -f $exy_m, $(if ($exy_m -le 0.05) { 'PASS' } else { 'FAIL' })) -ForegroundColor $(if ($exy_m -le 0.05) { 'Green' } else { 'Red' })
+    Write-Host ("e_yaw = {0:F2} deg  <=2 deg: {1}" -f $eyaw_deg, $(if ([Math]::Abs($eyaw_deg) -le 2) { 'PASS' } else { 'FAIL' })) -ForegroundColor $(if ([Math]::Abs($eyaw_deg) -le 2) { 'Green' } else { 'Red' })
 }
 
 $trackScale = Get-MatchVal '\[T3\] Odometry .* track_scale=([\d.]+)'

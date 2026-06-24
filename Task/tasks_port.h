@@ -15,5 +15,6 @@
 #include "T6_Arm_Ctrl.h"
 #include "T7_Path_Exec.h"
 #include "T8_Display.h"
+#include "T10_GM65_Scan.h"
 
 #endif

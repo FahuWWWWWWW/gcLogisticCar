@@ -1,41 +1,27 @@
 /**
  * @file    chassis_odom.c
- * @brief   麦轮 FK + 互补滤波 + 打滑检测（见 Plan 03-fusion-algorithm）
+ * @brief   极简麦克纳姆轮正运动学 (FK) 与里程计解算实现
  */
 
 #include "chassis_odom.h"
 #include <math.h>
+#include "chassis_config.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846f
 #endif
 
+// 角度转弧度系数
 #define DEG2RAD (M_PI / 180.0f)
 
-/* ---- IMU 角度去环 (3.1)(3.2) ---- */
-static void unwrap_imu(ChassisOdom_t *odom, float theta_now_rad)
-{
-  if (!odom->imu_inited)
-  {
-    odom->theta_imu_last = theta_now_rad;
-    odom->theta_imu_cont = theta_now_rad;
-    odom->theta_imu_prev = theta_now_rad;
-    odom->imu_inited = 1U;
-    return;
-  }
-  float d = theta_now_rad - odom->theta_imu_last;
-  if (d > M_PI)
-  {
-    d -= 2.0f * M_PI;
-  }
-  else if (d < -M_PI)
-  {
-    d += 2.0f * M_PI;
-  }
-  odom->theta_imu_cont += d;
-  odom->theta_imu_last = theta_now_rad;
-}
-
+/**
+ * @brief  里程计初始化函数，设定底盘几何常数并清除累计位姿。
+ * @param  odom:       里程计结构体指针
+ * @param  L_half_m:   半轴距 (m)
+ * @param  W_half_m:   半轮距 (m)
+ * @param  wheel_r_m:  麦轮滚动半径 (m)
+ * @retval 无
+ */
 void ChassisOdom_Init(ChassisOdom_t *odom, float L_half_m, float W_half_m, float wheel_r_m)
 {
   if (odom == NULL)
@@ -45,39 +31,20 @@ void ChassisOdom_Init(ChassisOdom_t *odom, float L_half_m, float W_half_m, float
   odom->L_half_m = L_half_m;
   odom->W_half_m = W_half_m;
   odom->wheel_r_m = wheel_r_m;
-  odom->dt_s = 0.01f;
-
-  /* 滤波参数（Plan 推荐值） */
-  odom->alpha = 0.95f;
-  odom->eps_theta_rad = DEG2RAD * 0.5f; /* 0.5° */
-  odom->eps_v_mps = 0.044f;             /* C4 2026-05-31: 0.3*max(vx,vy), vmax≈0.145 m/s */
-  odom->beta_slip = 0.5f;
-
-  /* 状态量初始化 */
-  odom->x_m = 0.0f;
-  odom->y_m = 0.0f;
-  odom->theta_rad = 0.0f;
-  odom->vx_b = 0.0f;
-  odom->vy_b = 0.0f;
-
-  /* IMU unwrap 状态 */
-  odom->theta_imu_cont = 0.0f;
-  odom->theta_imu_last = 0.0f;
-  odom->theta_imu_prev = 0.0f;
-  odom->omega_imu_rad = 0.0f;
-  odom->imu_inited = 0U;
-
-  /* 打滑检测 */
-  odom->slip_counter = 0U;
-  odom->fault_flag = 0U;
-
-  /* 内部缓存 */
-  for (int i = 0; i < 4; i++)
-  {
-    odom->v_wheel[i] = 0.0f;
-  }
+  odom->dt_s = 0.01f;        // 默认更新周期 100Hz = 0.01秒
+  odom->x_m = 0.0f;          // 清零世界坐标系 X
+  odom->y_m = 0.0f;          // 清零世界坐标系 Y
+  odom->theta_rad = 0.0f;    // 清零绝对偏航角 theta
+  odom->gyro_z_dps = 0.0f;   // 初始化陀螺仪角速度
+  odom->imu_inited = 0U;     // 初始状态置为等待 IMU 零点就绪
 }
 
+/**
+ * @brief  设定里程计采样更新周期。
+ * @param  odom: 里程计结构体指针
+ * @param  dt_s: 采样周期 (秒)，100Hz 对应 0.01f
+ * @retval 无
+ */
 void ChassisOdom_SetDt(ChassisOdom_t *odom, float dt_s)
 {
   if ((odom != NULL) && (dt_s > 0.0f))
@@ -86,110 +53,77 @@ void ChassisOdom_SetDt(ChassisOdom_t *odom, float dt_s)
   }
 }
 
-void ChassisOdom_ResetPose(ChassisOdom_t *odom, float x_m, float y_m, float theta_rad)
+/**
+ * @brief  通过陀螺仪传感器更新里程计的绝对偏航角 θ。
+ * @param  odom:         里程计结构体指针
+ * @param  yaw_deg_cont: 连续航向角值（已消除 ±180° 翻转跳变，单位：度）
+ * @retval 无
+ */
+void ChassisOdom_UpdateImu(ChassisOdom_t *odom, float yaw_deg_cont)
 {
   if (odom == NULL)
   {
     return;
   }
+
+  // 将角度转为弧度直接存入 theta_rad 变量中，主导坐标系旋转变换
+  odom->theta_rad = yaw_deg_cont * DEG2RAD;
+  odom->imu_inited = 1U; // 标记 IMU 数据已成功初始化，允许里程计累加
+}
+
+/**
+ * @brief  输入 4 轮的物理线速度，通过正运动学 (FK) 解算并更新世界系下的 X/Y 位姿。
+ * @param  odom:        里程计结构体指针
+ * @param  v_wheel_mps: 四个轮子的线速度数组 (FL, FR, RL, RR)，单位：m/s
+ * @note   调用此函数前必须确保已调用过 ChassisOdom_UpdateImu。
+ * @retval 无
+ */
+void ChassisOdom_UpdateWheels(ChassisOdom_t *odom, const float v_wheel_mps[4])
+{
+  float vx_b; // 车体系下的前进方向速度 vx (m/s)
+  float vy_b; // 车体系下的平移方向速度 vy (m/s)
+  float c;    // cos(theta)
+  float s;    // sin(theta)
+
+  // 保护校验：必须有合法指针，且 IMU 角度输入已就绪，防止上电阶段坐标方向错乱
+  if ((odom == NULL) || (v_wheel_mps == NULL) || !odom->imu_inited)
+  {
+    return;
+  }
+
+  /* =========================================================================
+   * 1. 麦克纳姆轮正运动学 (FK) 公式 (Raw)
+   * =========================================================================
+   */
+  float vx_raw = (v_wheel_mps[0] + v_wheel_mps[1] + v_wheel_mps[2] + v_wheel_mps[3]) * 0.25f;
+  float vy_raw = (-v_wheel_mps[0] + v_wheel_mps[1] + v_wheel_mps[2] - v_wheel_mps[3]) * 0.25f;
+  float wz_raw = (-v_wheel_mps[0] + v_wheel_mps[1] - v_wheel_mps[2] + v_wheel_mps[3]) / (4.0f * (odom->L_half_m + odom->W_half_m));
+
+  /* 3x3 运动学解耦标定矩阵变换 (计算真实物理速度) */
+  vx_b = CHASSIS_K_XX * vx_raw + CHASSIS_K_XY * vy_raw + CHASSIS_K_XW * wz_raw;
+  vy_b = CHASSIS_K_YX * vx_raw + CHASSIS_K_YY * vy_raw + CHASSIS_K_YW * wz_raw;
+
+  /* 2026-06-24: 信任因子已禁用，参见 T7 2.5m 过冲修复 */
+
+  /* =========================================================================
+   * 2. 世界坐标系投影与一阶积分累加
+   * =========================================================================
+   * 将车体系下的速度向量旋转 theta 弧度投影到世界坐标系下：
+   * dX = vx_b * cos(theta) - vy_b * sin(theta)
+   * dY = vx_b * sin(theta) + vy_b * cos(theta)
+   */
+  c = cosf(odom->theta_rad);
+  s = sinf(odom->theta_rad);
+  
+  odom->x_m += (vx_b * c - vy_b * s) * odom->dt_s; // 累加世界坐标系 X
+  odom->y_m += (vx_b * s + vy_b * c) * odom->dt_s; // 累加世界坐标系 Y
+}
+
+void ChassisOdom_ResetPose(ChassisOdom_t *odom, float x_m, float y_m, float theta_rad)
+{
+  if (odom == NULL) return;
   odom->x_m = x_m;
   odom->y_m = y_m;
   odom->theta_rad = theta_rad;
-  odom->vx_b = 0.0f;
-  odom->vy_b = 0.0f;
-  odom->slip_counter = 0U;
-  odom->fault_flag = 0U;
-}
-
-void ChassisOdom_UpdateImu(ChassisOdom_t *odom, float yaw_deg_cont, float omega_dps)
-{
-  if (odom == NULL)
-  {
-    return;
-  }
-
-  float theta_now_rad = yaw_deg_cont * DEG2RAD;
-  odom->omega_imu_rad = omega_dps * DEG2RAD;
-  unwrap_imu(odom, theta_now_rad);
-}
-
-void ChassisOdom_UpdateWheels(ChassisOdom_t *odom, const float v_wheel_mps[4])
-{
-  if ((odom == NULL) || (v_wheel_mps == NULL))
-  {
-    return;
-  }
-
-  for (int i = 0; i < 4; i++)
-  {
-    odom->v_wheel[i] = v_wheel_mps[i];
-  }
-}
-
-void ChassisOdom_Step(ChassisOdom_t *odom)
-{
-  if ((odom == NULL) || !odom->imu_inited)
-  {
-    return;
-  }
-
-  /* 1) 正运动学 (1.3) */
-  float vFL = odom->v_wheel[0];
-  float vFR = odom->v_wheel[1];
-  float vRL = odom->v_wheel[2];
-  float vRR = odom->v_wheel[3];
-
-  float vx_e = (vFL + vFR + vRL + vRR) * 0.25f;
-  float vy_e = (-vFL + vFR + vRL - vRR) * 0.25f;
-  float w_enc = (-vFL + vFR - vRL + vRR) / (4.0f * (odom->L_half_m + odom->W_half_m));
-
-  /* 2) 残差检测 (3.4)(3.5)(3.6) */
-  float dtheta_imu = odom->theta_imu_cont - odom->theta_imu_prev;
-  odom->theta_imu_prev = odom->theta_imu_cont;
-  float r_theta = w_enc * odom->dt_s - dtheta_imu;
-
-  float vmax = fabsf(vFL);
-  float vmin = fabsf(vFL);
-  for (int i = 1; i < 4; i++)
-  {
-    float a = fabsf(odom->v_wheel[i]);
-    if (a > vmax)
-      vmax = a;
-    if (a < vmin)
-      vmin = a;
-  }
-
-  uint8_t slip = (fabsf(r_theta) > odom->eps_theta_rad) || ((vmax - vmin) > odom->eps_v_mps);
-
-  if (slip)
-  {
-    odom->slip_counter++;
-    vx_e *= odom->beta_slip;
-    vy_e *= odom->beta_slip;
-  }
-  else if (odom->slip_counter > 0U)
-  {
-    odom->slip_counter--;
-  }
-  odom->fault_flag = (odom->slip_counter >= 5U) ? 1U : 0U;
-
-  /* 3) 互补滤波 (3.3)：打滑时直接信任 IMU */
-  float theta_pred = odom->theta_rad + odom->omega_imu_rad * odom->dt_s;
-  if (slip)
-  {
-    odom->theta_rad = odom->theta_imu_cont;
-  }
-  else
-  {
-    odom->theta_rad = odom->alpha * theta_pred + (1.0f - odom->alpha) * odom->theta_imu_cont;
-  }
-
-  /* 4) 中点积分 (1.8) */
-  float th_mid = odom->theta_rad - 0.5f * odom->omega_imu_rad * odom->dt_s;
-  float c = cosf(th_mid);
-  float s = sinf(th_mid);
-  odom->x_m += (vx_e * c - vy_e * s) * odom->dt_s;
-  odom->y_m += (vx_e * s + vy_e * c) * odom->dt_s;
-  odom->vx_b = vx_e;
-  odom->vy_b = vy_e;
+  odom->imu_inited = 1U;
 }

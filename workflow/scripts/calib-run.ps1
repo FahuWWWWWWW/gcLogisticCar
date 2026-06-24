@@ -42,7 +42,7 @@ try {
         else {
             Write-Host "[$Stage] 烧录（上电自动分档测速）" -ForegroundColor Yellow
         }
-        & (Join-Path $PSScriptRoot 'openocd-flash.ps1') -Interface CMSISDAP -AdapterSpeedKhz 1000
+        & (Join-Path $PSScriptRoot 'openocd-flash.ps1') -Interface CMSISDAP
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     Write-Host "[$Stage] RTT ${CaptureSeconds}s -> $log" -ForegroundColor Cyan

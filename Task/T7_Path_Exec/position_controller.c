@@ -1,8 +1,3 @@
-/**
- * @file    position_controller.c
- * @brief   位置控制器实现
- */
-
 #include "position_controller.h"
 #include <math.h>
 
@@ -10,40 +5,49 @@
 #define M_PI 3.14159265358979323846f
 #endif
 
-/* 角度归一化到 [-π, π] */
-static float normalize_angle(float angle)
+static float normalize_angle(float a)
 {
-    while (angle > M_PI) angle -= 2.0f * M_PI;
-    while (angle < -M_PI) angle += 2.0f * M_PI;
-    return angle;
+    while (a > M_PI) a -= 2.0f * M_PI;
+    while (a < -M_PI) a += 2.0f * M_PI;
+    return a;
 }
 
-/* 限幅函数 */
-static float clamp(float value, float min_val, float max_val)
+static float clamp(float v, float lo, float hi)
 {
-    if (value > max_val) return max_val;
-    if (value < min_val) return min_val;
-    return value;
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
 }
 
 void PositionController_Init(PositionController_t *ctrl)
 {
     if (ctrl == NULL) return;
-    
-    /* 默认 PID 参数（需根据实车调整） */
-    ctrl->kp_x = 0.5f;           /* X 方向比例系数 */
-    ctrl->kp_y = 0.5f;           /* Y 方向比例系数 */
-    ctrl->kp_theta = 1.0f;       /* 角度比例系数 */
-    
-    /* 速度限制 */
-    ctrl->max_v_linear = 0.5f;   /* 最大线速度 0.5 m/s */
-    ctrl->max_v_angular = 1.0f;  /* 最大角速度 1.0 rad/s (~57°/s) */
-    
-    /* 到达判据 */
-    ctrl->pos_tolerance = 0.05f;    /* 位置容差 5 cm */
-    ctrl->angle_tolerance = 0.087f; /* 角度容差 5° */
-    
-    /* 状态初始化 */
+
+    /*
+     * 所有物理量已统一为 米(m) / 弧度(rad) / 秒(s)
+     * 增益 kp_v / kp_w 的量纲为 (1/s)，不受单位换算影响
+     *
+     * 速度限幅：
+     *   max_v_linear = 0.5 m/s — 比赛典型巡航速度
+     *   min_v_linear = 0.01 m/s — 接近目标时最低速度，防止积分步长冲过
+     *   max_v_angular = 1.0 rad/s ≈ 57°/s — 转弯速度
+     *
+     * 到达判据：
+     *   pos_tolerance = 0.1 m (10cm) — 位置闭环精度
+     *   angle_tolerance = 0.087 rad (5°) — 航向到位精度
+     *   blend_dist = 0.2 m — 距目标 20cm 内开始提前转目标航向
+     */
+    ctrl->kp_v = 0.3f;
+    ctrl->kp_w = 1.5f;
+
+    ctrl->max_v_linear = 0.5f;
+    ctrl->min_v_linear = 0.01f;
+    ctrl->max_v_angular = 1.0f;
+
+    ctrl->pos_tolerance = 0.1f;
+    ctrl->angle_tolerance = 0.087f;
+    ctrl->blend_dist = 0.2f;
+
     ctrl->target_x = 0.0f;
     ctrl->target_y = 0.0f;
     ctrl->target_theta = 0.0f;
@@ -60,81 +64,76 @@ bool PositionController_CheckBounds(float x, float y)
 bool PositionController_SetTarget(PositionController_t *ctrl, float x, float y, float theta)
 {
     if (ctrl == NULL) return false;
-    
-    /* 检查边界 */
-    if (!PositionController_CheckBounds(x, y)) {
-        return false;
-    }
-    
+    if (!PositionController_CheckBounds(x, y)) return false;
+
     ctrl->target_x = x;
     ctrl->target_y = y;
     ctrl->target_theta = normalize_angle(theta);
     ctrl->target_valid = true;
     ctrl->reached = false;
-    
     return true;
 }
 
 bool PositionController_Update(
     PositionController_t *ctrl,
-    float x_current, float y_current, float theta_current,
-    float *vx_out, float *vy_out, float *wz_out
-)
+    float x_m, float y_m, float theta_rad,
+    float *vx_out, float *vy_out, float *wz_out)
 {
-    if (ctrl == NULL || vx_out == NULL || vy_out == NULL || wz_out == NULL) {
+    if (ctrl == NULL || vx_out == NULL || vy_out == NULL || wz_out == NULL)
+    {
         return false;
     }
-    
-    /* 无目标或已到达 */
-    if (!ctrl->target_valid || ctrl->reached) {
+    if (!ctrl->target_valid || ctrl->reached)
+    {
+        *vx_out = 0.0f; *vy_out = 0.0f; *wz_out = 0.0f;
+        return false;
+    }
+
+    float dx = ctrl->target_x - x_m;
+    float dy = ctrl->target_y - y_m;
+    float rho = sqrtf(dx * dx + dy * dy);
+    float theta_app = atan2f(dy, dx);
+
+    /* Blend heading toward target_theta when close to arrival */
+    float theta_des;
+    if (rho < ctrl->blend_dist)
+    {
+        float alpha = rho / ctrl->blend_dist;
+        float d = normalize_angle(ctrl->target_theta - theta_app);
+        theta_des = normalize_angle(theta_app + alpha * d);
+    }
+    else
+    {
+        theta_des = theta_app;
+    }
+
+    float theta_err = normalize_angle(theta_des - theta_rad);
+
+    /* If facing away from target, rotate in place */
+    if (fabsf(theta_err) > M_PI / 2.0f)
+    {
         *vx_out = 0.0f;
-        *vy_out = 0.0f;
-        *wz_out = 0.0f;
-        return false;
+        *wz_out = clamp(ctrl->kp_w * theta_err, -ctrl->max_v_angular, ctrl->max_v_angular);
     }
-    
-    /* 计算位置误差（世界坐标系） */
-    float error_x_world = ctrl->target_x - x_current;
-    float error_y_world = ctrl->target_y - y_current;
-    float error_theta = normalize_angle(ctrl->target_theta - theta_current);
-    
-    /* 计算位置误差距离 */
-    float error_dist = sqrtf(error_x_world * error_x_world + error_y_world * error_y_world);
-    
-    /* 到达判据 */
-    if (error_dist < ctrl->pos_tolerance && fabsf(error_theta) < ctrl->angle_tolerance) {
+    else
+    {
+        *vx_out = clamp(ctrl->kp_v * rho * cosf(theta_err),
+                        0.0f, ctrl->max_v_linear);
+        if (*vx_out > 0.0f && *vx_out < ctrl->min_v_linear) {
+            *vx_out = ctrl->min_v_linear;
+        }
+        *wz_out = clamp(ctrl->kp_w * theta_err,
+                        -ctrl->max_v_angular, ctrl->max_v_angular);
+    }
+    *vy_out = 0.0f;
+
+    if (rho < ctrl->pos_tolerance && fabsf(theta_err) < ctrl->angle_tolerance)
+    {
         ctrl->reached = true;
-        *vx_out = 0.0f;
-        *vy_out = 0.0f;
-        *wz_out = 0.0f;
+        *vx_out = 0.0f; *vy_out = 0.0f; *wz_out = 0.0f;
         return false;
     }
-    
-    /* 将世界坐标系误差转换到车体坐标系 */
-    float cos_theta = cosf(theta_current);
-    float sin_theta = sinf(theta_current);
-    float error_x_body = error_x_world * cos_theta + error_y_world * sin_theta;
-    float error_y_body = -error_x_world * sin_theta + error_y_world * cos_theta;
-    
-    /* PID 控制（简化为 P 控制） */
-    float vx_cmd = ctrl->kp_x * error_x_body;
-    float vy_cmd = ctrl->kp_y * error_y_body;
-    float wz_cmd = ctrl->kp_theta * error_theta;
-    
-    /* 速度限幅 */
-    float v_linear = sqrtf(vx_cmd * vx_cmd + vy_cmd * vy_cmd);
-    if (v_linear > ctrl->max_v_linear) {
-        float scale = ctrl->max_v_linear / v_linear;
-        vx_cmd *= scale;
-        vy_cmd *= scale;
-    }
-    wz_cmd = clamp(wz_cmd, -ctrl->max_v_angular, ctrl->max_v_angular);
-    
-    /* 输出速度指令 */
-    *vx_out = vx_cmd;
-    *vy_out = vy_cmd;
-    *wz_out = wz_cmd;
-    
+
     return true;
 }
 

@@ -76,7 +76,23 @@ static void usb_cdc_host_serial_open(const char *reason)
 
     CommLed_OnUsbLink(1U);
 
-    RTT_LogPrintf(RTT_TERM_TASK, "[USB_CDC] serial open (%s)\r\n", reason);
+    RTT_LogPrintf(RTT_TERM_T5, "[USB_CDC] serial open (%s)\r\n", reason);
+
+}
+
+
+
+static void usb_cdc_host_serial_open_isr(void)
+
+{
+
+    g_cdc_connected = 1U;
+
+    s_host_serial_open = 1U;
+
+    s_host_session_active = 1U;
+
+    s_host_dtr_low_tick = 0U;
 
 }
 
@@ -96,7 +112,7 @@ static void usb_cdc_host_serial_close(const char *reason)
 
     CommLed_OnUsbLink(0U);
 
-    RTT_LogPrintf(RTT_TERM_TASK, "[USB_CDC] serial close (%s)\r\n", reason);
+    RTT_LogPrintf(RTT_TERM_T5, "[USB_CDC] serial close (%s)\r\n", reason);
 
 }
 
@@ -265,7 +281,7 @@ void USB_CDC_NoteHostActivityFromISR(void)
 
     if (!s_host_serial_open) {
 
-        usb_cdc_host_serial_open("rx");
+        usb_cdc_host_serial_open_isr();
 
     }
 
@@ -307,10 +323,6 @@ void USB_CDC_PollHostSession(void)
 
 {
 
-    uint32_t now = usb_cdc_now_tick();
-
-
-
     if (!g_cdc_connected) {
 
         if (s_host_session_active) {
@@ -319,13 +331,7 @@ void USB_CDC_PollHostSession(void)
 
         }
 
-        return;
-
     }
-
-
-
-    (void)now;
 }
 
 

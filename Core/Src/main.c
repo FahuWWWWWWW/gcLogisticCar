@@ -21,7 +21,6 @@
 #include "cmsis_os.h"
 #include "can.h"
 #include "dma.h"
-#include "i2c.h"
 #include "tim.h"
 #include "usart.h"
 #include "usb_device.h"
@@ -29,7 +28,8 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "bsp_servo.h"
+#include "bsp_Emm_Lib.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -97,18 +97,26 @@ int main(void)
   MX_GPIO_Init();
   MX_DMA_Init();
   MX_CAN1_Init();
-  MX_USART1_UART_Init();
   MX_USART2_UART_Init();
-  MX_I2C1_Init();
   MX_TIM1_Init();
   MX_TIM12_Init();
   MX_TIM13_Init();
   MX_TIM14_Init();
   MX_UART5_Init();
   MX_USART3_UART_Init();
+  MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
   /* Init USB Device before starting scheduler */
-  MX_USB_DEVICE_Init();
+  //  MX_USB_DEVICE_Init();
+  Servo_Init();         // 启动 3 路 PWM 输出，初始 90°
+  Servo_SetAngle(SERVO_ARM, 0);
+  Servo_SetAngle(SERVO_BASE, 0);
+  Servo_SetAngle(SERVO_GRIPPER, 0);
+  /* ZDT 驱动器在 MCU 复位后保持上次速度，立即停 4 个电机 */
+  Emm_V5_Stop_Now(0x01, false);
+  Emm_V5_Stop_Now(0x02, false);
+  Emm_V5_Stop_Now(0x03, false);
+  Emm_V5_Stop_Now(0x04, false);
   /* USER CODE END 2 */
 
   /* Init scheduler */
@@ -158,7 +166,6 @@ void SystemClock_Config(void)
   RCC_OscInitStruct.PLL.PLLQ = 7;
   if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
   {
-    g_error_trap_code = 1U;
     Error_Handler();
   }
 
@@ -172,7 +179,6 @@ void SystemClock_Config(void)
 
   if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_5) != HAL_OK)
   {
-    g_error_trap_code = 1U;
     Error_Handler();
   }
 }

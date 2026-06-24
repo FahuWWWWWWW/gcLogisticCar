@@ -14,6 +14,11 @@
 #define T2_EMM_API_TEST_ON_BOOT 0
 #endif
 
+#ifndef T2_C1_DIAG_ENABLE
+/** 1=上电跑 C1 诊断（读配置参+速度命令对比），定位 ODOM_TRACK_SCALE 根因 */
+#define T2_C1_DIAG_ENABLE 0
+#endif
+
 #define EMM_API_TEST_MOTOR_ID 0x01U
 
 typedef struct
@@ -34,5 +39,6 @@ extern EmmApiTest_Report_t g_emm_api_report;
 
 void EmmApiTest_T2_RunReadSuite(uint8_t motor_id);
 void EmmApiTest_T4_RunControlSuite(uint8_t motor_id);
+void C1_Diag_ProbeMotor(uint8_t motor_id);
 
 #endif /* EMM_API_TEST_H */

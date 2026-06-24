@@ -712,6 +712,24 @@ void BSP_IMU_SetNotifyTask(void *task_handle)
   g_notify_task = (TaskHandle_t)task_handle;
 }
 
+static bool imu_restart_rx_dma(void)
+{
+  huart2.hdmarx->State = HAL_DMA_STATE_READY;
+  huart2.hdmarx->Lock = HAL_UNLOCKED;
+  huart2.ReceptionType = HAL_UART_RECEPTION_TOIDLE;
+
+  if (HAL_DMA_Start_IT(huart2.hdmarx, (uint32_t)&huart2.Instance->DR,
+                       (uint32_t)g_imu_dma_buf, IMU_DMA_BUFFER_SIZE) != HAL_OK)
+  {
+    return false;
+  }
+
+  __HAL_UART_CLEAR_IDLEFLAG(&huart2);
+  huart2.Instance->CR3 |= USART_CR3_DMAR;
+  huart2.Instance->CR1 |= USART_CR1_IDLEIE;
+  return true;
+}
+
 void BSP_IMU_RxIdleCallback(uint16_t size)
 {
   if (size == 0U)
@@ -730,7 +748,23 @@ void BSP_IMU_RxIdleCallback(uint16_t size)
 
   imu_notify_task_from_isr();
 
-  (void)HAL_UARTEx_ReceiveToIdle_DMA(&huart2, g_imu_dma_buf, sizeof(g_imu_dma_buf));
+  if (!imu_restart_rx_dma())
+  {
+    g_stats.parse_errors++;
+  }
+}
+
+bool BSP_IMU_RecoverRx(void)
+{
+  if (BSP_IMU_IsLinkOk())
+  {
+    return true;
+  }
+
+  NVIC_DisableIRQ(USART2_IRQn);
+  bool ok = imu_restart_rx_dma();
+  NVIC_EnableIRQ(USART2_IRQn);
+  return ok;
 }
 
 void BSP_IMU_ProcessTask(void)

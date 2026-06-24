@@ -63,7 +63,7 @@ void MX_GPIO_Init(void)
                           |BUZZER_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(LED_USR_GPIO_Port, LED_USR_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOB, LED_USR_Pin|VL53L0X_SCL_Pin|VL53L0X_SDA_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pins : STEPPER_EN_2_Pin STEPPER_DIR_2_Pin STEPPER_EN_3_Pin STEPPER_DIR_3_Pin
                            STEPPER_EN_4_Pin STEPPER_DIR_4_Pin STEPPER_EN_1_Pin STEPPER_DIR_1_Pin */
@@ -101,6 +101,13 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : VL53L0X_SCL_Pin VL53L0X_SDA_Pin */
+  GPIO_InitStruct.Pin = VL53L0X_SCL_Pin|VL53L0X_SDA_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_OD;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
   /* EXTI interrupt init*/
   HAL_NVIC_SetPriority(EXTI9_5_IRQn, 5, 0);

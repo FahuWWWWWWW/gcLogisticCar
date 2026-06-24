@@ -10,7 +10,7 @@
 #define CHASSIS_MOTOR_RL 0x03U
 #define CHASSIS_MOTOR_RR 0x04U
 
-#define CHASSIS_DEFAULT_ACC 50U /* Emm 加速度档 0~255 */
+#define CHASSIS_DEFAULT_ACC 0U /* Emm 加速度档 0~255 */
 
 /** Emm F6 dir：0=CW，1=CCW（轴端视角）。与 IK 轮速符号无关，仅映射正/反转。 */
 #ifndef CHASSIS_MOTOR_DIR_INVERT_FL
@@ -29,8 +29,15 @@
 /** 四轮地址表（FL, FR, RL, RR） */
 const uint8_t *Chassis_GetMotorIds(void);
 
-/** 麦轮 IK：vx/vy/wz (RPM) → 四轮线速度分量，再下发 */
+/** 麦轮 IK：vx/vy (m/s) wz (rad/s) → 四轮 RPM，含 (L+W) 因子；所有 L/W/R/π 均为理论值 */
 void Chassis_SetVelocity(float vx, float vy, float wz);
+
+/** 麦轮 IK：带 Emm 加速度档位 */
+void Chassis_SetVelocityEx(float vx, float vy, float wz, uint8_t acc);
+
+/** 保留 RPM 版本兼容 bench/calib（内部 ×0.004032 转 m/s） */
+void Chassis_SetVelocityRpm(float vx_rpm, float vy_rpm, float wz_rpm);
+void Chassis_SetVelocityExRpm(float vx_rpm, float vy_rpm, float wz_rpm, uint8_t acc);
 
 void Chassis_EStop(void);
 
@@ -49,5 +56,18 @@ void Chassis_DriveOne(uint8_t motor_id, uint8_t dir, uint16_t rpm, uint8_t acc);
 void Chassis_StopOne(uint8_t motor_id);
 
 uint16_t Chassis_AbsRpm(float v);
+
+/* ---- Yaw 轴位置闭环（航向锁定） ----
+ * 启用后 Chassis_SetVelocityEx 将自动读取 IMU Yaw 并叠加 PID 补偿 wz。
+ * 外部只需传入 vx/vy，wz 参数将被内部视为附加为点。
+ */
+/** 启用航向锁定，target_yaw_deg 为目标连续航向角（单位°，来自 BSP_IMU_GetYawContinuous） */
+void Chassis_YawLock_Enable(float target_yaw_deg);
+/** 更新锁定目标（转弯后调用以设定新航向） */
+void Chassis_YawLock_SetTarget(float target_yaw_deg);
+/** 关闭航向锁定 */
+void Chassis_YawLock_Disable(void);
+/** 查询当前航向锁定状态 */
+bool Chassis_YawLock_IsEnabled(void);
 
 #endif

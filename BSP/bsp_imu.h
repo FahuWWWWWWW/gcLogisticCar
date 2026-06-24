@@ -192,6 +192,7 @@ void BSP_IMU_SaveConfig(void);
 void BSP_IMU_SetModuleBaudRate(uint8_t baud_reg);
 void BSP_IMU_SetModuleOutputRate(uint8_t rate_reg);
 bool BSP_IMU_ApplyDefaultModuleConfig(void);
+bool BSP_IMU_RecoverRx(void);
 void BSP_IMU_ModuleCalibrateYaw(void);
 void BSP_IMU_SetModuleYawZero(void);
 void BSP_IMU_ModuleResetDefaults(void);

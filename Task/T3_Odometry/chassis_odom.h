@@ -41,13 +41,16 @@ typedef struct
   uint8_t fault_flag;
 
   /* 内部缓存 */
-  float v_wheel[4];     /* 最新轮速 */
-  float theta_imu_prev; /* 用于计算 dtheta_imu */
+  float v_wheel[4];       /* 最新轮速 */
+  float theta_imu_prev;   /* 用于计算 dtheta_imu */
+
+  /* 旋转检测：gyro_z 超过此阈值时冻结 FK 的 XY 积分 */
+  float gyro_z_dps;
 } ChassisOdom_t;
 
 void ChassisOdom_Init(ChassisOdom_t *odom, float L_half_m, float W_half_m, float wheel_r_m);
 void ChassisOdom_SetDt(ChassisOdom_t *odom, float dt_s);
-void ChassisOdom_UpdateImu(ChassisOdom_t *odom, float yaw_deg_cont, float omega_dps);
+void ChassisOdom_UpdateImu(ChassisOdom_t *odom, float yaw_deg_cont);
 void ChassisOdom_UpdateWheels(ChassisOdom_t *odom, const float v_wheel_mps[4]);
 void ChassisOdom_Step(ChassisOdom_t *odom);
 

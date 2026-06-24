@@ -1,8 +1,8 @@
 # 观测与现场调试 — 下一步指南
 
-> 当前进度：**M1** ✓ · **M2** ✓ · **小场地方形路径** ✓ · **标定 C1–C5** ✓（含尺量 1×1 m 闭合）  
-> **下一步**：**Phase 1** — `MOV_VEL` / `EVT_POSE` / T7 航点（见 [Goal/PROJECT_PROGRESS.md](../../Goal/PROJECT_PROGRESS.md) §5.2）  
-> 标定摘要：[Task/T3_Odometry/CALIBRATION_LOG.md](../../Task/T3_Odometry/CALIBRATION_LOG.md)
+> 当前进度：**M1** ✓ · **M2** ✓ · **小场地方形路径** ✓ · **标定 C1–C5** ✓ · **T8 HMI 串口屏驱动** ✓ · **GM65 二维码+T8 显示闭环** ✓  
+> **下一步**：**Phase 1** — T6 机械臂（PWM 舵机 + CAN 伺服）/ T9 Watchdog / MOV_VEL / EVT_POSE / T7 航点  
+> （见 [Goal/PROJECT_PROGRESS.md](../../Goal/PROJECT_PROGRESS.md) §5.3）
 
 ---
 
@@ -61,10 +61,11 @@ cd <工程根目录>
 
 | # | 任务 | 说明 |
 |---|------|------|
-| C1 | **MOV_VEL → T4** 在 `pi_protocol_dispatch` 落地 | C4/C5 已标定，可 Pi 指令测速 |
-| C2 | **`EVT_POSE` 50Hz** T3→T5 | Pi 战术前提 |
-| C3 | T7 简化航点 / `MOV_CRUISE_TO` | Phase1 入口 |
-| C4 | Profile `chassis-square-field` validate（可选） | 补门禁记录 |
+| C1 | **T6 Arm Ctrl PWM 舵机初化**（合爪/旋转/俯仰） | `bsp_servo.c` TIM12/13/14，角度可调 |
+| C2 | **T6 CAN 伺服 0x05/0x06 位置模式** | 云台旋转 + 升降，CAN 探测 rx 应答 |
+| C3 | **T9 Watchdog IWDG** | 死循环测试自动复位 |
+| C4 | **MOV_VEL → T4** 回归 + `EVT_POSE` 50Hz | Pi 指令测速 + 位姿事件 |
+| C5 | T7 简化航点 / `MOV_CRUISE_TO` | Phase1 入口 |
 
 ### 阶段 D — M3 / M4（A2 稳定后再做）
 

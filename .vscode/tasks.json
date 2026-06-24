@@ -23,99 +23,23 @@
                 "-NoProfile",
                 "-ExecutionPolicy",
                 "Bypass",
-                "-File",
-                "${workspaceFolder}/workflow/scripts/build.ps1",
-                "-Preset",
-                "Debug"
+                "-Command",
+                "& '${workspaceFolder}\\workflow\\scripts\\build.ps1' -Preset Debug"
             ],
             "group": "build",
             "problemMatcher": []
         },
         {
-            "label": "gcLogisticCar: flash (select method)",
-            "type": "shell",
-            "command": "powershell.exe",
-            "args": [
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "${workspaceFolder}/workflow/scripts/flash-dispatch.ps1",
-                "-Method",
-                "${input:flashMethod}"
-            ],
-            "group": "test",
-            "problemMatcher": []
-        },
-        {
-            "label": "gcLogisticCar: build + flash (J-Link priority)",
+            "label": "gcLogisticCar: build + flash (DAPLink 标准版)",
             "dependsOrder": "sequence",
             "dependsOn": [
                 "gcLogisticCar: configure and build",
-                "gcLogisticCar: flash with J-Link"
+                "gcLogisticCar: flash via OpenOCD (DAPLink)"
             ],
-            "problemMatcher": []
-        },
-        {
-            "label": "gcLogisticCar: flash with J-Link",
-            "type": "process",
-            "command": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-            "args": [
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "${workspaceFolder}/workflow/scripts/flash.ps1"
-            ],
-            "group": "test",
-            "problemMatcher": []
-        },
-        {
-            "label": "gcLogisticCar: verify (Profile: pi-usb-protocol)",
-            "type": "shell",
-            "command": "powershell.exe",
-            "args": [
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "${workspaceFolder}/workflow/scripts/validate.ps1",
-                "-Profile",
-                "pi-usb-protocol"
-            ],
-            "group": "test",
-            "problemMatcher": []
-        },
-        {
-            "label": "gcLogisticCar: verify (Profile: pi-host-usb)",
-            "type": "shell",
-            "command": "powershell.exe",
-            "args": [
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "${workspaceFolder}/workflow/scripts/validate.ps1",
-                "-Profile",
-                "pi-host-usb"
-            ],
-            "group": "test",
-            "problemMatcher": []
-        },
-        {
-            "label": "gcLogisticCar: verify boot smoke only",
-            "type": "shell",
-            "command": "powershell.exe",
-            "args": [
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "${workspaceFolder}/workflow/scripts/validate.ps1",
-                "-Profile",
-                "boot-smoke"
-            ],
-            "group": "test",
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
             "problemMatcher": []
         },
         {
@@ -126,8 +50,8 @@
                 "-NoProfile",
                 "-ExecutionPolicy",
                 "Bypass",
-                "-File",
-                "${workspaceFolder}/workflow/scripts/rtt-capture.ps1"
+                "-Command",
+                "& '${workspaceFolder}\\workflow\\scripts\\rtt-capture.ps1'"
             ],
             "group": "test",
             "problemMatcher": []
@@ -140,10 +64,8 @@
                 "-NoProfile",
                 "-ExecutionPolicy",
                 "Bypass",
-                "-File",
-                "${workspaceFolder}/workflow/scripts/openocd-flash.ps1",
-                "-Interface",
-                "JLink"
+                "-Command",
+                "& '${workspaceFolder}\\workflow\\scripts\\openocd-flash.ps1' -Interface JLink"
             ],
             "group": "test",
             "problemMatcher": []
@@ -156,10 +78,8 @@
                 "-NoProfile",
                 "-ExecutionPolicy",
                 "Bypass",
-                "-File",
-                "${workspaceFolder}/workflow/scripts/openocd-flash.ps1",
-                "-Interface",
-                "CMSISDAP"
+                "-Command",
+                "& '${workspaceFolder}\\workflow\\scripts\\openocd-flash.ps1' -Interface CMSISDAP"
             ],
             "group": "test",
             "problemMatcher": []
@@ -172,12 +92,52 @@
                 "-NoProfile",
                 "-ExecutionPolicy",
                 "Bypass",
-                "-File",
-                "${workspaceFolder}/workflow/scripts/openocd-flash.ps1",
-                "-Interface",
-                "STLink"
+                "-Command",
+                "& '${workspaceFolder}\\workflow\\scripts\\openocd-flash.ps1' -Interface STLink"
             ],
             "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "gcLogisticCar: build + flash (DAPLink)",
+            "dependsOrder": "sequence",
+            "dependsOn": [
+                "gcLogisticCar: configure and build",
+                "gcLogisticCar: flash via OpenOCD (DAPLink)"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "gcLogisticCar: build + flash (一键脚本)",
+            "type": "shell",
+            "command": "powershell.exe",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                "& '${workspaceFolder}\\workflow\\scripts\\build_and_flash.ps1' -Preset Debug -Interface CMSISDAP"
+            ],
+            "group": {
+                "kind": "build"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "gcLogisticCar: build + flash (cmd 直传)",
+            "type": "shell",
+            "command": "C:\\Windows\\System32\\cmd.exe",
+            "args": [
+                "/c",
+                "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"& '${workspaceFolder}\\workflow\\scripts\\build_and_flash.ps1' -Preset Debug -Interface CMSISDAP\""
+            ],
+            "group": {
+                "kind": "build"
+            },
             "problemMatcher": []
         }
     ]

@@ -1,10 +1,9 @@
 /**
  * @file    T2_Encoder_Rx.c
- * @brief   四轮编码器 CAN（Emm 固件）：S_VEL/S_CPOS、ISR 队列、自测、供 T3/视觉
+ * @brief   ????? CAN?Emm ????S_VEL/S_CPOS?ISR ??????? T3/??
  */
 
 #include "T2_Encoder_Rx.h"
-#include "chassis_bench.h"
 #include "emm_api_test.h"
 #include "bsp_can.h"
 #include "can.h"
@@ -15,28 +14,33 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include <stdio.h>
+#include "chassis_config.h"
 
-/** 台架仅接 0x01 时置 1；整车四轮置 0 */
+/** ???? 0x01 ?? 1?????? 0 */
 #ifndef T2_BENCH_SINGLE_MOTOR
-#define T2_BENCH_SINGLE_MOTOR 1
+#define T2_BENCH_SINGLE_MOTOR 0
 #endif
 
-/** 1=每次读速打印 CAN 十六进制（联调） */
+/** 1=???? Emm En/Vel/Stop ???workflow can-motor-drive???????? 0 */
+#ifndef T2_AUTO_SELFTEST_ON_BOOT
+#define T2_AUTO_SELFTEST_ON_BOOT 0
+#endif
+
+/** 1=?????? CAN ???????? */
 #ifndef T2_VERBOSE_CAN_LOG
 #define T2_VERBOSE_CAN_LOG 0
 #endif
 
-/* 与 T3 ODOM_WHEEL_R_M 一致：驱动轮半径 77/2 mm */
-/* C1 与 T3 ODOM_WHEEL_R_M 一致：R = 77/2 mm */
-#define T2_WHEEL_RADIUS_M (38.5f / 1000.0f)
-
 #define T2_POLL_INTERVAL_MS 20U
-#if (T2_BENCH_SINGLE_MOTOR != 0)
 #define T2_CAN_RX_WAIT_MS 120U
-#else
-#define T2_CAN_RX_WAIT_MS 200U
-#endif
 #define T2_STATUS_LOG_MS 5000U
+
+#define T2_SELFTEST_RPM 30U
+#define T2_SELFTEST_ACC 50U /* Emm: 0~255 RPM/s?0=???? */
+#define T2_SELFTEST_DIR 0U
+#define T2_SELFTEST_RUN_MS 3000U
+#define T2_SELFTEST_READ_MS 500U
+#define T2_SELFTEST_RPM_MIN 5U /* Emm ???RPM ????? */
 
 static const uint8_t s_motor_ids[] = {0x01U, 0x02U, 0x03U, 0x04U};
 #if (T2_BENCH_SINGLE_MOTOR != 0)
@@ -54,9 +58,8 @@ static uint8_t g_wheel_pos_valid[4];
 static uint8_t g_poll_read_cpos;
 static uint32_t g_enc_rx_ok;
 static uint32_t g_enc_rx_timeout;
-#if (T2_NUM_MOTORS > 1U)
-static uint16_t g_vel_poll_miss[4];
-#endif
+static bool g_selftest_pass;
+
 extern osMessageQueueId_t Queue_EncoderDataHandle;
 
 static int8_t t2_motor_index(uint8_t motor_id)
@@ -191,86 +194,6 @@ static uint8_t t2_sys_param_func(SysParams_t param)
   }
 }
 
-static void t2_drain_encoder_queue(void);
-
-static bool t2_apply_cpos_rx(const BSP_CAN_WireFrame_t *rx)
-{
-  int8_t idx;
-  uint32_t pos_raw;
-  float pos_deg;
-
-  if ((rx == NULL) || (rx->data[0] != 0x36U) || (rx->dlc < 6U))
-  {
-    return false;
-  }
-
-  pos_raw = ((uint32_t)rx->data[2] << 24) | ((uint32_t)rx->data[3] << 16) |
-            ((uint32_t)rx->data[4] << 8) | (uint32_t)rx->data[5];
-  pos_deg = (float)pos_raw * 360.0f / 65536.0f;
-  if (rx->data[1] != 0U)
-  {
-    pos_deg = -pos_deg;
-  }
-
-  idx = t2_motor_index((uint8_t)((rx->ext_id >> 8) & 0xFFU));
-  if (idx < 0)
-  {
-    return false;
-  }
-
-  g_wheel_pos_deg[(uint8_t)idx] = pos_deg;
-  g_wheel_pos_valid[(uint8_t)idx] = 1U;
-  return true;
-}
-
-/** 消费任意轮 S_VEL/S_CPOS 回包；若命中 want_motor+want_func 则返回 true */
-static bool t2_consume_rx_wire(const BSP_CAN_WireFrame_t *rx, uint8_t want_motor, uint8_t want_func,
-                               BSP_CAN_WireFrame_t *matched_out)
-{
-  EncoderData_t enc;
-  uint8_t mid;
-
-  if (rx == NULL)
-  {
-    return false;
-  }
-
-  mid = (uint8_t)((rx->ext_id >> 8) & 0xFFU);
-
-  if (rx->data[0] == 0x35U)
-  {
-    if (!t2_parse_vel_rx(rx, &enc))
-    {
-      return false;
-    }
-    t2_apply_encoder_sample(&enc);
-    if ((mid == want_motor) && (want_func == 0x35U))
-    {
-      if (matched_out != NULL)
-      {
-        *matched_out = *rx;
-      }
-      return true;
-    }
-    return false;
-  }
-
-  if (rx->data[0] == 0x36U)
-  {
-    (void)t2_apply_cpos_rx(rx);
-    if ((mid == want_motor) && (want_func == 0x36U))
-    {
-      if (matched_out != NULL)
-      {
-        *matched_out = *rx;
-      }
-      return true;
-    }
-  }
-
-  return false;
-}
-
 static bool t2_request_sys_param(uint8_t motor_id, SysParams_t param, BSP_CAN_WireFrame_t *rx_wire)
 {
   uint8_t want = t2_sys_param_func(param);
@@ -290,11 +213,11 @@ static bool t2_request_sys_param(uint8_t motor_id, SysParams_t param, BSP_CAN_Wi
   t0 = osKernelGetTickCount();
   for (;;)
   {
-    t2_drain_encoder_queue();
-
     if (BSP_CAN_TakeRxFlag() && BSP_CAN_GetLastRxWire(rx_wire))
     {
-      if (t2_consume_rx_wire(rx_wire, motor_id, want, rx_wire))
+      uint8_t mid = (uint8_t)((rx_wire->ext_id >> 8) & 0xFFU);
+
+      if (mid == motor_id && rx_wire->data[0] == want && rx_wire->dlc >= 3U)
       {
 #if (T2_VERBOSE_CAN_LOG != 0)
         t2_log_wire_frame("RX wire", rx_wire);
@@ -302,20 +225,9 @@ static bool t2_request_sys_param(uint8_t motor_id, SysParams_t param, BSP_CAN_Wi
         return true;
       }
     }
-
     if ((osKernelGetTickCount() - t0) >= pdMS_TO_TICKS(T2_CAN_RX_WAIT_MS))
     {
       g_enc_rx_timeout++;
-#if (T2_NUM_MOTORS > 1U)
-      {
-        int8_t mi = t2_motor_index(motor_id);
-        if ((mi >= 0) && (want == 0x35U))
-        {
-          g_vel_poll_miss[(uint8_t)mi]++;
-        }
-      }
-#endif
-      t2_drain_encoder_queue();
       return false;
     }
     osDelay(1);
@@ -353,6 +265,7 @@ static bool t2_request_position(uint8_t motor_id, float *pos_deg_out)
 {
   BSP_CAN_WireFrame_t rx_wire;
   int8_t idx;
+  uint32_t pos_raw;
 
   if (pos_deg_out == NULL)
   {
@@ -364,19 +277,27 @@ static bool t2_request_position(uint8_t motor_id, float *pos_deg_out)
     return false;
   }
 
-  if (!t2_apply_cpos_rx(&rx_wire))
+  if (rx_wire.data[0] != 0x36U || rx_wire.dlc < 6U)
   {
     return false;
+  }
+
+  pos_raw = ((uint32_t)rx_wire.data[2] << 24) | ((uint32_t)rx_wire.data[3] << 16) |
+            ((uint32_t)rx_wire.data[4] << 8) | (uint32_t)rx_wire.data[5];
+  *pos_deg_out = (float)pos_raw * 360.0f / 65536.0f;
+  if (rx_wire.data[1] != 0U)
+  {
+    *pos_deg_out = -*pos_deg_out;
   }
 
   idx = t2_motor_index(motor_id);
   if (idx >= 0)
   {
-    *pos_deg_out = g_wheel_pos_deg[(uint8_t)idx];
+    g_wheel_pos_deg[(uint8_t)idx] = *pos_deg_out;
+    g_wheel_pos_valid[(uint8_t)idx] = 1U;
   }
 
 #if (T2_VERBOSE_CAN_LOG != 0)
-  RTT_LOG_T2("[T2] RX pos id=0x%02X deg=%.2f\n", (unsigned)motor_id, (double)*pos_deg_out);
 #endif
   return true;
 }
@@ -391,9 +312,78 @@ static void t2_drain_encoder_queue(void)
   }
 }
 
+#if (T2_AUTO_SELFTEST_ON_BOOT != 0)
+static bool t2_run_selftest(uint8_t motor_id)
+{
+  EncoderData_t enc;
+  uint32_t run_start;
+  uint32_t next_read;
+  uint16_t peak_rpm = 0U;
+  bool saw_motion = false;
+
+  float pos_deg = 0.0f;
+
+  RTT_LOG_T2("[T2] selftest Emm: En + Vel %u RPM %us motor=0x%02X\n",
+             (unsigned)T2_SELFTEST_RPM,
+             (unsigned)(T2_SELFTEST_RUN_MS / 1000U),
+             (unsigned)motor_id);
+
+  Emm_V5_En_Control(motor_id, true, false);
+#if (T2_VERBOSE_CAN_LOG != 0)
+  t2_log_last_tx("selftest ");
+#endif
+  osDelay(300);
+
+  Emm_V5_Vel_Control(motor_id, T2_SELFTEST_DIR, T2_SELFTEST_RPM, T2_SELFTEST_ACC, false);
+#if (T2_VERBOSE_CAN_LOG != 0)
+  t2_log_last_tx("selftest ");
+#endif
+
+  run_start = osKernelGetTickCount();
+  next_read = run_start;
+
+  while ((osKernelGetTickCount() - run_start) < pdMS_TO_TICKS(T2_SELFTEST_RUN_MS))
+  {
+    uint32_t now = osKernelGetTickCount();
+
+    t2_drain_encoder_queue();
+
+    if ((now - next_read) >= pdMS_TO_TICKS(T2_SELFTEST_READ_MS))
+    {
+      next_read = now;
+      if (t2_request_velocity(motor_id, &enc))
+      {
+        t2_apply_encoder_sample(&enc);
+        if (enc.velocity_rpm > peak_rpm)
+        {
+          peak_rpm = enc.velocity_rpm;
+        }
+        if (enc.velocity_rpm >= T2_SELFTEST_RPM_MIN)
+        {
+          saw_motion = true;
+        }
+      }
+    }
+    osDelay(10);
+  }
+
+  Emm_V5_Vel_Control(motor_id, T2_SELFTEST_DIR, 0U, T2_SELFTEST_ACC, false);
+  osDelay(200);
+  Emm_V5_Stop_Now(motor_id, false);
+  osDelay(300);
+  (void)t2_request_velocity(motor_id, &enc);
+  (void)t2_request_position(motor_id, &pos_deg);
+
+  g_selftest_pass = saw_motion;
+  g_t2_selftest_pass_flag = saw_motion ? 1U : 0U;
+  g_t2_selftest_peak_rpm = peak_rpm;
+  return saw_motion;
+}
+#endif
+
 bool T2_SelfTestPassed(void)
 {
-  return (g_chassis_bench_seq_pass != 0U);
+  return g_selftest_pass;
 }
 
 bool T2_GetWheelSpeedRaw(uint16_t rpm_out[4], uint8_t dir_out[4])
@@ -431,7 +421,8 @@ bool T2_GetWheelPositionDeg(float pos_deg_out[4])
 
 bool T2_GetWheelSpeedMps(float v_out[4])
 {
-  const float rpm_to_mps = (2.0f * 3.14159265f / 60.0f) * T2_WHEEL_RADIUS_M;
+  const float rpm_to_mps = (2.0f * 3.14159265f / 60.0f) * ODOM_WHEEL_R_M; /* ?????????? */
+  const float wheel_signs[4] = {1.0f, -1.0f, 1.0f, -1.0f}; // ????????? FK ????
 
   if (v_out == NULL)
   {
@@ -446,7 +437,8 @@ bool T2_GetWheelSpeedMps(float v_out[4])
     {
       mag = -mag;
     }
-    v_out[i] = g_wheel_valid[i] ? mag : 0.0f;
+    // ??????????????????/?????????????
+    v_out[i] = g_wheel_valid[i] ? (mag * wheel_signs[i]) : 0.0f;
   }
   taskEXIT_CRITICAL();
   return true;
@@ -479,43 +471,18 @@ void T2_Encoder_Rx_Task(void *argument)
 #if (T2_EMM_API_TEST_ON_BOOT != 0)
   if (hcan1.State == HAL_CAN_STATE_LISTENING)
   {
-    /* workflow settle 2s 后再留 3s，确保 JLink RTT 已连接 */
+    /* workflow settle 2s ??? 3s??? JLink RTT ??? */
     osDelay(3000);
     EmmApiTest_T2_RunReadSuite(s_motor_ids[0]);
+  }
+#elif (T2_AUTO_SELFTEST_ON_BOOT != 0)
+  if (hcan1.State == HAL_CAN_STATE_LISTENING)
+  {
+    (void)t2_run_selftest(s_motor_ids[0]);
   }
 #endif
 
   status_tick = osKernelGetTickCount();
-
-  while (g_chassis_bench_done == 0U)
-  {
-    osDelay(50);
-  }
-#if (T4_CHASSIS_BENCH_SYNC_ON_BOOT != 0) || (T4_CHASSIS_BENCH_SEQ_ON_BOOT != 0) || \
-    (T4_CHASSIS_BENCH_PROBE_ON_BOOT != 0)
-  RTT_LOG_T2("[T2] T4 chassis bench done, start wheel polling\n");
-#endif
-
-#if (T2_NUM_MOTORS > 1U)
-  {
-    EncoderData_t enc;
-    RTT_LOG_T2("[T2] priming S_VEL for 4 wheels...\n");
-    for (uint8_t pi = 0U; pi < T2_NUM_MOTORS; pi++)
-    {
-      (void)t2_request_velocity(s_motor_ids[pi], &enc);
-      osDelay(5);
-    }
-    RTT_LOG_T2("[T2] primed valid FL=%u FR=%u RL=%u RR=%u miss=%u/%u/%u/%u\n",
-               (unsigned)g_wheel_valid[0],
-               (unsigned)g_wheel_valid[1],
-               (unsigned)g_wheel_valid[2],
-               (unsigned)g_wheel_valid[3],
-               (unsigned)g_vel_poll_miss[0],
-               (unsigned)g_vel_poll_miss[1],
-               (unsigned)g_vel_poll_miss[2],
-               (unsigned)g_vel_poll_miss[3]);
-  }
-#endif
 
   for (;;)
   {
@@ -550,42 +517,6 @@ void T2_Encoder_Rx_Task(void *argument)
         BSP_CAN_Stats_t stats;
         BSP_CAN_GetStats(&stats);
         BSP_CAN_RefreshMonitor();
-#if (T2_NUM_MOTORS > 1U)
-        for (uint8_t wi = 0U; wi < T2_NUM_MOTORS; wi++)
-        {
-          RTT_LOG_T2("[T2] wheel%u id=0x%02X rpm=%u pos=%.1f valid=%u pos_v=%u\n",
-                     (unsigned)wi,
-                     (unsigned)s_motor_ids[wi],
-                     (unsigned)g_wheel_rpm[wi],
-                     (double)g_wheel_pos_deg[wi],
-                     (unsigned)g_wheel_valid[wi],
-                     (unsigned)g_wheel_pos_valid[wi]);
-        }
-        RTT_LOG_T2("[T2] rx_ok=%lu tx=%lu fail=%lu lec=%u vel_miss=%u/%u/%u/%u\n",
-                   (unsigned long)g_enc_rx_ok,
-                   (unsigned long)stats.tx_ok,
-                   (unsigned long)stats.tx_fail,
-                   (unsigned)BSP_CAN_GetLastErrorCode(),
-#if (T2_NUM_MOTORS > 1U)
-                   (unsigned)g_vel_poll_miss[0],
-                   (unsigned)g_vel_poll_miss[1],
-                   (unsigned)g_vel_poll_miss[2],
-                   (unsigned)g_vel_poll_miss[3]
-#else
-                   0U, 0U, 0U, 0U
-#endif
-                   );
-#else
-        RTT_LOG_T2("[T2] wheel0 rpm=%u pos=%.1f valid=%u pos_v=%u rx_ok=%lu tx=%lu fail=%lu lec=%u\n",
-                   (unsigned)g_wheel_rpm[0],
-                   (double)g_wheel_pos_deg[0],
-                   (unsigned)g_wheel_valid[0],
-                   (unsigned)g_wheel_pos_valid[0],
-                   (unsigned long)g_enc_rx_ok,
-                   (unsigned long)stats.tx_ok,
-                   (unsigned long)stats.tx_fail,
-                   (unsigned)BSP_CAN_GetLastErrorCode());
-#endif
       }
     }
 

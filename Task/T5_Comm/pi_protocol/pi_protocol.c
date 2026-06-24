@@ -42,7 +42,7 @@ void RPI_Proto_Init(void)
 {
     RPI_Proto_Reset();
     g_seq_counter = 0;
-    RTT_LogPrintf(RTT_TERM_TASK, "[PI] Protocol initialized\r\n");
+    RTT_LogPrintf(RTT_TERM_T5, "[PI] Protocol initialized\r\n");
 }
 
 void RPI_Proto_Reset(void)
@@ -129,7 +129,7 @@ rpi_proto_frame_t *RPI_Proto_ProcessByte(uint8_t byte)
             if (calc_crc == g_recv_crc) {
                 delivered = &g_recv_frame;
             } else {
-                RTT_LogPrintf(RTT_TERM_TASK, "[PI] CRC error: calc=0x%04X recv=0x%04X\r\n",
+                RTT_LogPrintf(RTT_TERM_T5, "[PI] CRC error: calc=0x%04X recv=0x%04X\r\n",
                               calc_crc, g_recv_crc);
             }
         }
@@ -173,7 +173,10 @@ uint16_t RPI_Proto_SendFrame(const rpi_proto_frame_t *frame)
         tx_buf[idx++] = (uint8_t)((crc >> 8) & 0xFFU);
     }
 
-    USB_CDC_Send(tx_buf, idx, 100);
+    size_t sent = USB_CDC_Send(tx_buf, idx, 100);
+    if (sent < idx) {
+        RTT_LogPrintf(RTT_TERM_T5, "[PI] TX short: %u/%u\r\n", (unsigned)sent, (unsigned)idx);
+    }
     return idx;
 }
 

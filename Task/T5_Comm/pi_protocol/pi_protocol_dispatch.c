@@ -19,7 +19,7 @@ void RPI_Proto_Dispatch(const rpi_proto_frame_t *frame)
         return;
     }
 
-    RTT_LogPrintf(RTT_TERM_TASK, "[PI] RX CMD=0x%02X SEQ=%u LEN=%u\r\n",
+    RTT_LogPrintf(RTT_TERM_T5, "[PI] RX CMD=0x%02X SEQ=%u LEN=%u\r\n",
                   frame->cmd, frame->seq, frame->payload_len);
 
     CommLed_OnFrameReceived();
@@ -43,7 +43,7 @@ void RPI_Proto_Dispatch(const rpi_proto_frame_t *frame)
             float x = RPI_DecodeFloat(&frame->payload[0]);
             float y = RPI_DecodeFloat(&frame->payload[4]);
             float theta = RPI_DecodeFloat(&frame->payload[8]);
-            RTT_LogPrintf(RTT_TERM_TASK, "[PI] RESET_POSE X=%.2f Y=%.2f th=%.2f\r\n", x, y, theta);
+            RTT_LOG_T5("[PI] RESET_POSE X=%.2f Y=%.2f th=%.2f\r\n", x, y, theta);
         }
         RPI_Proto_SendACK(frame->cmd, frame->seq, 0);
         break;
@@ -54,9 +54,9 @@ void RPI_Proto_Dispatch(const rpi_proto_frame_t *frame)
 
     case RPI_CMD_MOV_CRUISE_TO:
         if (frame->payload_len >= 16U) {
-            RTT_LogPrintf(RTT_TERM_TASK, "[PI] CRUISE X=%.2f Y=%.2f\r\n",
-                          RPI_DecodeFloat(&frame->payload[0]),
-                          RPI_DecodeFloat(&frame->payload[4]));
+            RTT_LOG_T5("[PI] CRUISE X=%.2f Y=%.2f\r\n",
+                         RPI_DecodeFloat(&frame->payload[0]),
+                         RPI_DecodeFloat(&frame->payload[4]));
         }
         RPI_Proto_SendACK(frame->cmd, frame->seq, 0);
         break;
@@ -70,24 +70,23 @@ void RPI_Proto_Dispatch(const rpi_proto_frame_t *frame)
                 Chassis_SetEnableAll(true);
                 s_chassis_enabled = 1U;
             }
-            Chassis_SetVelocity(vx, vy, wz);
-            RTT_LogPrintf(RTT_TERM_TASK,
-                          "[PI] MOV_VEL vx=%.1f vy=%.1f wz=%.1f (RPM)\r\n",
-                          (double)vx, (double)vy, (double)wz);
+            Chassis_SetVelocityRpm(vx, vy, wz);
+            RTT_LOG_T5("[PI] MOV_VEL vx=%.1f vy=%.1f wz=%.1f (RPM -> m/s/rad/s)\r\n",
+                         vx, vy, wz);
         }
         RPI_Proto_SendACK(frame->cmd, frame->seq, 0);
         break;
 
     case RPI_CMD_MOV_STOP:
         Chassis_SetVelocity(0.0f, 0.0f, 0.0f);
-        RTT_LogPrintf(RTT_TERM_TASK, "[PI] MOV_STOP\r\n");
+        RTT_LogPrintf(RTT_TERM_T5, "[PI] MOV_STOP\r\n");
         RPI_Proto_SendACK(frame->cmd, frame->seq, 0);
         break;
 
     case RPI_CMD_MOV_ESTOP:
         Chassis_EStop();
         s_chassis_enabled = 0U;
-        RTT_LogPrintf(RTT_TERM_TASK, "[PI] MOV_ESTOP\r\n");
+        RTT_LogPrintf(RTT_TERM_T5, "[PI] MOV_ESTOP\r\n");
         RPI_Proto_SendACK(frame->cmd, frame->seq, 0);
         break;
 

@@ -1,10 +1,11 @@
 /**
  * @file    chassis_calib.c
- * @brief   T4 标定：C4 eps_v 分档测速、C5 尺量 1 m 方形闭合
+ * @brief   T4 ???C4 eps_v ?????C5 ?? 1 m ????
  */
 
 #include "chassis_calib.h"
 #include "chassis_drive.h"
+#include "chassis_config.h"
 #include "odom_state.h"
 #include "rtt_channel.h"
 #include "cmsis_os.h"
@@ -32,13 +33,10 @@ static void calib_c4_run_axis(const char *name, float vx, float vy, float rpm_ma
   uint32_t elapsed = 0U;
   const uint32_t period_ms = 100U;
 
-  RTT_LOG_T4("[T4] calib C4 %s rpm=%.0f vx=%.0f vy=%.0f ms=%u\n",
-             name, (double)rpm_mag, (double)vx, (double)vy,
-             (unsigned)T4_CALIB_C4_LEG_MS);
 
   while (elapsed < T4_CALIB_C4_LEG_MS)
   {
-    Chassis_SetVelocity(vx, vy, 0.0f);
+    Chassis_SetVelocityRpm(vx, vy, 0.0f);
     calib_delay_ms(period_ms);
     elapsed += period_ms;
   }
@@ -63,7 +61,7 @@ void Chassis_CalibC4_Run(void)
   }
 
   Chassis_SetVelocity(0.0f, 0.0f, 0.0f);
-  RTT_LOG_T4("[T4] calib C4 done — grep [T3] max |vx|/|vy| for eps_v\n");
+  RTT_LOG_T4("[T4] calib C4 done ? grep [T3] max |vx|/|vy| for eps_v\n");
 }
 
 /* ---------- C5 ---------- */
@@ -74,8 +72,9 @@ void Chassis_CalibC4_Run(void)
 #ifndef T5_LEG_RPM
 #define T5_LEG_RPM 50.0f
 #endif
+/* ??? chassis_config.h ????????????? */
 #ifndef T5_MPS_PER_RPM
-#define T5_MPS_PER_RPM 0.00494f
+#define T5_MPS_PER_RPM ((2.0f * 3.14159265f * ODOM_WHEEL_R_M) / 60.0f)
 #endif
 #ifndef T5_EDGE_MARGIN_MS
 #define T5_EDGE_MARGIN_MS 400U
@@ -99,12 +98,10 @@ static void calib_c5_run_edge(const char *name, float vx, float vy, uint32_t dur
   uint32_t elapsed = 0U;
   const uint32_t period_ms = 100U;
 
-  RTT_LOG_T4("[T4] calib C5 %s vx=%.0f vy=%.0f ms=%u\n",
-             name, (double)vx, (double)vy, (unsigned)duration_ms);
 
   while (elapsed < duration_ms)
   {
-    Chassis_SetVelocity(vx, vy, 0.0f);
+    Chassis_SetVelocityRpm(vx, vy, 0.0f);
     calib_delay_ms(period_ms);
     elapsed += period_ms;
   }
@@ -145,9 +142,11 @@ void Chassis_CalibC5_Run(void)
   OdomState_t end = {0};
   const uint32_t leg_ms = calib_c5_edge_ms(T5_LEG_RPM);
   const float rpm = T5_LEG_RPM;
+  const float edge_m = T5_EDGE_M;
 
-  RTT_LOG_T4("[T4] calib C5 start edge=%.2fm rpm=%.0f leg_ms=%u (align car to 1st edge)\n",
-             (double)T5_EDGE_M, (double)rpm, (unsigned)leg_ms);
+  RTT_LOG_T4("[T4] calib C5 start edge=%dmm rpm=%d leg_ms=%lu\n",
+             (int)(edge_m * 1000.0f + 0.5f), (int)(rpm + 0.5f),
+             (unsigned long)leg_ms);
 
   Chassis_SetEnableAll(true);
   calib_delay_ms(300);
@@ -159,8 +158,11 @@ void Chassis_CalibC5_Run(void)
   {
     RTT_LOG_T4("[T4] calib C5 WARN: no valid odom at start\n");
   }
-  RTT_LOG_T4("[T4] calib C5 pose START x=%.3f y=%.3f yaw=%.2f\n",
-             (double)start.x_m, (double)start.y_m, (double)start.yaw_deg);
+
+  RTT_LOG_T4("[T4] calib C5 pose START x=%d y=%d yaw=%d\n",
+             (int)(start.x_m * 1000.0f + 0.5f),
+             (int)(start.y_m * 1000.0f + 0.5f),
+             (int)(start.yaw_deg + 0.5f));
 
   {
     OdomState_t leg = {0};
@@ -186,8 +188,8 @@ void Chassis_CalibC5_Run(void)
         float dx = leg.x_m - px;
         float dy = leg.y_m - py;
         float len = sqrtf(dx * dx + dy * dy);
-        RTT_LOG_T4("[T4] calib C5 %s odom_len=%.3fm x=%.3f y=%.3f yaw=%.2f\n",
-                   plan[li].name, (double)len, (double)leg.x_m, (double)leg.y_m, (double)leg.yaw_deg);
+        RTT_LOG_T4("[T4] calib C5 %s odom_len=%dmm\n", plan[li].name,
+                   (int)(len * 1000.0f + 0.5f));
         px = leg.x_m;
         py = leg.y_m;
       }
@@ -206,17 +208,23 @@ void Chassis_CalibC5_Run(void)
     RTT_LOG_T4("[T4] calib C5 WARN: no valid odom at end\n");
   }
 
+  RTT_LOG_T4("[T4] calib C5 pose END   x=%d y=%d yaw=%d\n",
+             (int)(end.x_m * 1000.0f + 0.5f),
+             (int)(end.y_m * 1000.0f + 0.5f),
+             (int)(end.yaw_deg + 0.5f));
+
   {
     float dx = end.x_m - start.x_m;
     float dy = end.y_m - start.y_m;
     float e_xy = sqrtf(dx * dx + dy * dy);
     float d_yaw = calib_c5_norm_deg(end.yaw_deg - start.yaw_deg);
+    bool xy_ok = (e_xy <= 0.05f);
+    bool yaw_ok = (fabsf(d_yaw) <= 2.0f);
 
-    RTT_LOG_T4("[T4] calib C5 pose END   x=%.3f y=%.3f yaw=%.2f\n",
-               (double)end.x_m, (double)end.y_m, (double)end.yaw_deg);
-    RTT_LOG_T4("[T4] calib C5 closure e_xy=%.3fm (5cm=%s) e_yaw=%.2f deg (2deg=%s)\n",
-               (double)e_xy, (e_xy <= 0.05f) ? "PASS" : "FAIL",
-               (double)d_yaw, (fabsf(d_yaw) <= 2.0f) ? "PASS" : "FAIL");
-    RTT_LOG_T4("[T4] calib C5 done — measure tape vs start mark for physical closure\n");
+    RTT_LOG_T4("[T4] calib C5 closure e_xy=%dmm (5cm=%s) e_yaw=%ddeg (2deg=%s)\n",
+               (int)(e_xy * 1000.0f + 0.5f), xy_ok ? "PASS" : "FAIL",
+               (int)(d_yaw + 0.5f), yaw_ok ? "PASS" : "FAIL");
+    RTT_LOG_T4("[T4] calib C5 done ? measure tape vs start mark for physical closure, then update ODOM_CALIB_SCALE\n");
   }
 }
+

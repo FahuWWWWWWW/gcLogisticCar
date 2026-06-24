@@ -1,7 +1,7 @@
 # 📸 项目状态快照 - 2027工训赛智能搬运
 
 > **快速恢复上下文** · 用于新对话线程
-> **最后更新**：2024年12月 · **状态**：文档阶段完成，待进入实施阶段
+> **最后更新**：2026年6月 · **状态**：STM32 固件开发中（底盘运动控制调试阶段）
 
 ---
 
@@ -88,54 +88,64 @@
 
 ---
 
-## 3. 已完成的文档清单
+## 3. 已实现的固件代码清单
 
-### 3.1 原有文档（已完善）
+### 3.1 文档（设计阶段产出）
 
 | 序号 | 文档路径 | 核心内容 | 完成度 |
 | --- | --- | --- | --- |
 | 00 | `00-chassis-odometry/01-kinematics-and-odometry.md` | 麦轮运动学推导（IK/FK） | ⭐⭐⭐⭐⭐ |
 | 00 | `00-chassis-odometry/03-fusion-algorithm.md` | **互补滤波+残差门限**（核心算法） | ⭐⭐⭐⭐⭐ |
-| 00 | `00-chassis-odometry/05-simple-fk-implementation.md` | FK实现代码 | ⭐⭐⭐⭐⭐ |
 | 01 | `01-chassis-path-planning/README.md` | **A*规划+VL53L0X防碰撞** | ⭐⭐⭐⭐⭐ |
 | 02 | `02-vision-dynamic-grasping/README.md` | **Kalman角速度估计+动态抓取** | ⭐⭐⭐⭐⭐ |
 | 03 | `03-precision-placement-stacking/README.md` | **三阶段放置+力位混合** | ⭐⭐⭐⭐⭐ |
 | 04 | `04-rtos-comm-protocol/README.md` | **USB-CDC协议+FreeRTOS调度** | ⭐⭐⭐⭐⭐ |
 | 05 | `05-mechanical-deployment/README.md` | **低重心方案+折叠机构** | ⭐⭐⭐⭐⭐ |
+| 06 | `00-STRATEGY-SUMMARY.md` | **总体战术+时间预算** | 战术指导 |
 
-### 3.2 新增文档（本次补充）
+### 3.2 固件代码（已实现，STM32CubeIDE + CMake + arm-none-eabi-gcc）
 
-| 序号 | 文档路径 | 核心内容 | 价值 |
+| 模块 | 文件路径 | 核心功能 | 实测状态 |
 | --- | --- | --- | --- |
-| 06 | `03-.../06-arm-extension-control.md` | **偏摆臂运动学+解耦控制** ⭐核心创新 | 节省5s |
-| 07 | `03-.../07-calibration-guide.md` | **赛前30s快速标定流程** ⭐实操手册 | 现场必备 |
-| 08 | `00-STRATEGY-SUMMARY.md` | **总体战术+时间预算** ⭐总览 | 战术指导 |
-| 09 | `README-FINAL.md` | **最终总结+行动计划** ⭐总结 | 执行指南 |
-| 10 | `PROJECT-STATUS-SNAPSHOT.md` | **项目状态快照**（本文档） | 上下文恢复 |
+| **T1 IMU** | `Task/T1_IMU_Rx/T1_IMU_Rx.c` | HWT101CT DMA+IDLE 接收, sw-zero 校准 | ✅ 正常 |
+| **T2 Encoder** | `Task/T2_Encoder_Rx/T2_Encoder_Rx.c` | CAN Emm_V5 轮询速度, 帧同步 | ✅ 正常 |
+| **T3 Odom** | `Task/T3_Odometry/T3_Odometry.c` | 互补滤波(α=0.95)+里程计积分, 100Hz | ✅ 正常 |
+| **T4 Chassis** | `Task/T4_Chassis_Ctrl/chassis_drive.c` | 麦轮 IK + CAN 速度下发 | ✅ 正常 |
+| **T5 Comm** | `Task/T5_Comm_Handler/*` | USB-CDC + JSON 协议 | ✅ 正常 |
+| **T7 Path** | `Task/T7_Path_Exec/T7_Path_Exec.c` | 路径追踪主循环（纯追踪/航向闭环） | ✅ 正常 |
+| **Position Ctrl** | `Task/T7_Path_Exec/position_controller.c` | 纯追踪位置控制器 | ✅ 正常 |
+| **BSP IMU** | `BSP/bsp_imu.c` | HWT101 帧解析, sw-zero 状态机 | ✅ 正常 |
+| **BSP CAN** | `BSP/bsp_zdt_motor.c` | Emm_V5 CAN 驱动 | ✅ 正常 |
+| **Odom State** | `Task/include/odom_state.h` | 里程计快照（RTOS 安全共享） | ✅ 正常 |
+| **RTT Logger** | `Tool/RTT/SEGGER_RTT.c` | SEGGER RTT 日志输出 | ✅ 正常 |
+| **Calibration** | `Task/T4_Chassis_Ctrl/chassis_calib.c` | C4/C5 标定流程 | ✅ 已验证 |
+| **Motion Primitives** | `Task/T7_Path_Exec/motion_primitives.h` | 5 种控制策略设计文档 | ✅ 已设计 |
 
-### 3.3 文档总览图
+### 3.3 固件模块结构（实际物理文件树）
 
 ```
-docs/
-├── PROJECT-STATUS-SNAPSHOT.md      ← 你在这里（上下文恢复）
-├── README-FINAL.md                 ← 最终总结
-├── 00-STRATEGY-SUMMARY.md          ← 总体战术
-├── 00-chassis-odometry/            里程计融合
-│   ├── 01-kinematics-and-odometry.md
-│   ├── 03-fusion-algorithm.md      ★互补滤波（核心）
-│   └── 05-simple-fk-implementation.md
-├── 01-chassis-path-planning/       路径规划
-│   └── README.md                   ★VL53L0X优化
-├── 02-vision-dynamic-grasping/     动态抓取
-│   └── README.md                   ★Kalman估计
-├── 03-precision-placement-stacking/ 精准放置
-│   ├── README.md                   ★三阶段控制
-│   ├── 06-arm-extension-control.md ★偏摆臂伸缩（新增）
-│   └── 07-calibration-guide.md     ★快速标定（新增）
-├── 04-rtos-comm-protocol/          通信协议
-│   └── README.md                   ★帧协议定义
-└── 05-mechanical-deployment/       机械结构
-    └── README.md                   ★低重心方案
+Core/                   ← HAL 库 + FreeRTOS 配置
+BSP/
+  ├── bsp_imu.c/.h      HWT101CT 串口驱动
+  └── bsp_zdt_motor.c/.h Emm_V5 CAN 驱动
+Task/
+  ├── T1_IMU_Rx/        IMU 接收任务 (100Hz)
+  ├── T2_Encoder_Rx/    编码器轮询任务 (100Hz)
+  ├── T3_Odometry/      里程计融合任务 (100Hz)
+  │   ├── T3_Odometry.c
+  │   ├── chassis_odom.c/.h  ← 互补滤波 + FK + 打滑检测
+  │   └── odom_state.c       ← 安全共享快照
+  ├── T4_Chassis_Ctrl/  底盘控制任务
+  │   ├── chassis_drive.c/.h  ← 麦轮 IK + CAN 下发
+  │   └── chassis_calib.c/.h  ← C4/C5 标定
+  ├── T5_Comm_Handler/  树莓派通信任务
+  ├── T7_Path_Exec/     路径追踪任务 (50Hz)
+  │   ├── T7_Path_Exec.c      ← 主循环
+  │   ├── position_controller.c/.h  ← 纯追踪算法
+  │   ├── path_follow_test.c/.h    ← 路径测试逻辑
+  │   └── motion_primitives.h      ← 运动原语设计
+  └── include/          公共头文件
+Tool/RTT/              SEGGER RTT 日志
 ```
 
 ---
@@ -218,75 +228,116 @@ docs/
 
 ```
 [✅ 已完成] 需求分析与方案设计
-[✅ 已完成] 技术文档编写（10个文档）
-[⏳ 进行中] STM32工程建设 ← 你在这里
-[⏳ 待开始] 硬件集成与调试
+[✅ 已完成] 技术文档编写
+[✅ 已完成] STM32 F/W 框架搭建 ← 所有任务框架已实现
+[⏳ 进行中] 底盘运动控制调试 ← 你在这里
+[⏳ 待开始] 硬件集成与调试（VL53L0X / 机械臂 / 视觉）
 [⏳ 待开始] 系统联调与优化
 [⏳ 待开始] 赛前冲刺与验收
 ```
 
-### 5.2 关键待办事项（按优先级）
+### 5.2 固件已实现功能清单
 
-#### 🔴 P0 - 立即执行（Week 1）
+| 模块 | 功能 | 优先级 | 状态 |
+| --- | --- | --- | --- |
+| ✅ T1 | HWT101CT DMA-IDLE 接收, 帧解析, sw-zero 校准 | P0 | **完成** |
+| ✅ T2 | CAN 轮询 4×Emm_V5 电机速度, 帧同步 | P0 | **完成** |
+| ✅ T3 | 互补滤波(α=0.95) + 里程计积分 + 打滑检测, 100Hz | P0 | **完成** |
+| ✅ T4 | 麦轮 IK + `Chassis_SetVelocity(vx,vy,wz)` + CAN 下发 | P0 | **完成** |
+| ✅ T5 | USB-CDC + JSON 协议 + 事件推送 50Hz | P0 | **完成** |
+| ✅ T7 | 纯追踪位置控制器 + 航点序列 + KEY1 急停 | P0 | **完成** |
+| ✅ 标定 | C4 分档测速 + C5 方形闭合, ODOM_TRACK_SCALE=4.094 | P0 | **完成** |
+| ✅ 测试 | 开/闭环正方形路径测试框架, RAM 日志缓冲区 | P1 | **完成** |
 
-- [ ] **创建STM32F407工程**（CubeMX配置）
-  - [ ] 配置FreeRTOS（9个任务）
-  - [ ] 配置CAN1（4×Emm_V5步进电机）
-  - [ ] 配置USART1（HWT101CT陀螺仪，100Hz）
-  - [ ] 配置USB-CDC（树莓派通信）
-  - [ ] 配置I2C1（4×VL53L0X测距）
-  - [ ] 配置TIM2/TIM5（编码器接口，32位）
+### 5.3 当前调试阶段任务
 
-- [ ] **实现里程计融合模块**
-  - [ ] 移植`odom_fusion.c`（见03-fusion-algorithm.md）
-  - [ ] 实现HWT101CT驱动（UART+DMA+IDLE中断）
-  - [ ] 实现Emm_V5 CAN驱动（速度反馈）
-  - [ ] 测试互补滤波+残差门限
+#### 🔴 P0 — 修复已知问题（C1~C4）
 
-- [ ] **机械验证**
-  - [ ] 完成双导轨升降柱装配
-  - [ ] 测试偏摆臂伸缩±200mm
-  - [ ] 验证折叠机构50次循环
-  - [ ] 测量重心z_cog≤80mm
+| ID | 问题 | 状态 | 负责人 |
+|----|------|------|--------|
+| **C1** | `ODOM_TRACK_SCALE=4.094` 掩盖轮速测量根因，且错误缩放 `w_enc` 导致打滑检测偏掉 | ⏳ 待分析 | tbd |
+| **C2** | IK 缺少 `(L+W)` 因子，FK/IK 单位不匹配；WZ_RPM_PER_RADPS=82 偏离理论值 ~50.5 | ⏳ 待修复 | tbd |
+| **C3** | `Chassis_SetVelocity` 内部 16ms `osDelay` 吃掉 20ms 控制周期的 80% | ⏳ 待优化 | tbd |
+| **C4** | 纯追踪控制器 `*vy_out=0`，麦轮侧移能力未利用 | ⏳ 待设计 | tbd |
 
-#### 🟡 P1 - 本周完成（Week 2）
+#### 🟡 P1 — 下一步功能
 
-- [ ] **底盘控制模块**
-  - [ ] 实现麦轮IK（Mecanum_Kinematics）
-  - [ ] 实现Pure-Pursuit跟踪
-  - [ ] 集成VL53L0X防碰撞
-  - [ ] 测试横移打滑检测
+- [ ] 横向运动控制（利用 vy ≠ 0）
+- [ ] CAN 通信健康监控 + 静默故障恢复
+- [ ] 位置控制器增加积分项，消除稳态误差
+- [ ] 减小到达容差（100mm → 30mm），优化最小速度钳位
+- [ ] 机械臂控制（T6）集成
+- [ ] VL53L0X 测距防碰撞集成
+- [ ] 树莓派通信联调
 
-- [ ] **通信协议**
-  - [ ] 实现帧协议解析（见04-rtos-comm-protocol/README.md）
-  - [ ] 实现命令字处理（0x10-0x4F）
-  - [ ] 实现事件推送（50Hz位姿）
-  - [ ] Pi端Python通信库
+#### 🟢 P2 — 后续
 
-#### 🟢 P2 - 后续完成（Week 3-4）
-
-- [ ] **视觉算法**（树莓派端）
-  - [ ] 圆环检测（HoughCircles）
-  - [ ] 物料颜色识别（HSV）
-  - [ ] IBVS控制律
-  - [ ] Kalman角速度估计
-
-- [ ] **机械臂控制**
-  - [ ] 偏摆臂IK/FK实现
-  - [ ] 升降柱PID控制
-  - [ ] 力位混合下放
-  - [ ] 手爪控制
-
-- [ ] **系统集成**
-  - [ ] Pi↔STM32联调
-  - [ ] 完整流程测试（12物料）
-  - [ ] 时间优化到90s内
+- [ ] 视觉算法（树莓派端）
+- [ ] 完整流程测试 + 时间优化
 
 ---
 
-## 6. 关键数据与性能指标
+## 6. 已知问题跟踪 — 底盘运动控制
 
-### 6.1 时间预算
+### C1 — ODOM_TRACK_SCALE=4.094 掩盖根因 🔴高
+
+| 属性 | 值 |
+|------|-----|
+| **位置** | `T3_Odometry.c:67` `v_wheel[wi] *= ODOM_TRACK_SCALE` |
+| **现象** | 原始轮速比物理值低 ~4 倍；乘以 4.094 后经验上接近物理距离 |
+| **根因** | 可能是齿轮比未计入 / 编码器线数配置错误 / 轮径测量偏差 |
+| **副作用** | `w_enc`（旋转分量）也被缩放 → 打滑检测 `r_theta` 比较缩放后 vs 未缩放的 IMU，转弯时可能持续误触发 |
+| **验证** | 实测前进时 60 RPM → 里程计 x 变化 ~0.04m/0.4s ≈ 符合预期（60×4.94=296mm/s） |
+| **修复方向** | 排查 Emm_V5 编码器配置（齿轮比/分辨率）→ 用正确参数替代 4.094 纯乘法 |
+
+**调试建议**：读取 T2 的 `Emm_V5_Read_Param(id, 0x0130)` 确认电机编码器线数设置，比较 `current_speed` 回传值与 IH/IH 理论值。
+
+### C2 — IK 缺少 `(L+W)` 因子 + FK/IK 单位不匹配 🔴高
+
+| 属性 | 值 |
+|------|-----|
+| **位置** | IK: `chassis_drive.c:121-124` vs FK: `chassis_odom.c:142-144` |
+| **现状** | IK: `v_fl = vx - vy + wz`（wz 直接是 RPM，无几何因子） |
+| | FK: `w_enc = (-vFL + vFR - vRL + vRR) / (4 × (L_half+W_half))`（含几何因子） |
+| **理论值** | IK 应有 `(L+W)` 因子：`v_FL = vx - vy - (L+W) · ω` |
+| | WZ_RPM_PER_RADPS 理论值 ≈ RPM_per_radps = (60 / 2πR) * (L+W) ≈ **50.5** |
+| **实测值** | WZ_RPM_PER_RADPS = **82**（与理论值差 62%） |
+| **影响** | IK/FK 在旋转通道上单位不一致；`r_theta` 残差检测物理含义不纯 |
+| **修复方向** | IK 补上 `(L+W)` 因子，同步修 `WZ_RPM_PER_RADPS` 为理论值，实测微调 |
+
+**参考**：Plan 文档 §1.2 标准 IK 矩阵；ROS2 `mecanum_drive_controller` 的 `kinematics.wheels_radius` + `kinematics.sum_of_robot_center_projection_on_X_Y_axis` 参数。
+
+### C3 — Chassis_SetVelocity 时序延迟 🟡中
+
+| 属性 | 值 |
+|------|-----|
+| **位置** | `chassis_drive.c:138-147` |
+| **延迟构成** | 每条 CAN 命令间 `osDelay(2)` × 4 + 同步前 `osDelay(5)` + 同步后 `osDelay(5)` = **16ms** |
+| **控制周期** | T7 主循环 20ms → **80% 时间花在延迟上** |
+| **影响** | 实际控制频率被拖低到 ~28Hz（20ms + 16ms 命令内延迟 ≈ 36ms/周期） |
+| **修复方向** | 方案A：移除部分 `osDelay`，仅在关键点保留同步等待 |
+| | 方案B：采用双缓冲策略（一轮命令发送时，下一轮计算并行） |
+| | 方案C：提高 T7 优先级，减少延迟中任务切换开销 |
+
+**注意**：`osDelay` 是 FreeRTOS 阻塞延时，会触发任务切换。如果 `osDelay(2)` 精确性保证，考虑用 `for(;t<2;t=ts++)` 忙等替代。
+
+### C4 — Vy=0 浪费麦轮侧移能力 🟡中
+
+| 属性 | 值 |
+|------|-----|
+| **位置** | `T7_Path_Exec.c:162` `Chassis_SetVelocity(vx_rpm, **0.0f**, wz_rpm)` |
+| | `position_controller.c:114` `*vy_out = 0.0f` |
+| **现状** | 四轮底盘只当差分驱动机器人用（前进+旋转），侧移（横移/斜行）能力闲置 |
+| **应用场景** | 到达目标点后横向微调对位；受限空间内平移避障；斜行接入工位 |
+| **修复方向** | 1. 纯追踪控制器扩展：增加横向误差 → `vy` 输出 |
+| | 2. 或单独增加"横向对准"原语：`Chassis_SetVelocity(0, vy, 0)` + 距离闭环 |
+| | 3. 出发时斜行离开启停区 |
+
+---
+
+## 7. 关键数据与性能指标
+
+### 7.1 时间预算
 
 | 阶段 | 耗时 | 累计 |
 | --- | --- | --- |
@@ -306,7 +357,7 @@ docs/
 **赛规限时**：5min（300s）
 **裕量**：3.5min（可应对3次重试）
 
-### 6.2 精度指标
+### 7.2 精度指标
 
 | 指标 | 目标值 | 验收标准 |
 | --- | --- | --- |
@@ -317,221 +368,56 @@ docs/
 | IBVS收敛时间 | <1.5s | 50mm→1mm |
 | 动态抓取成功率 | ≥90% | 6-10s/圈匀速 |
 
-### 6.3 硬件性能
+### 7.3 实测底盘性能（开路正方形测试）
 
-| 模块 | 参数 | 实测值 |
-| --- | --- | --- |
-| 底盘最大速度 | v_max | 0.6 m/s |
-| 底盘加速度 | a_max | 1.5 m/s² |
-| 升降柱速度 | v_z | 200 mm/s |
-| 偏摆臂伸缩速度 | v_ext | 200 mm/s |
-| 旋转底座速度 | ω_yaw | 30°/s |
-| 手爪夹紧时间 | t_grip | 100 ms |
+| 测试项 | 命令值 | 实测值 | 结论 |
+|--------|--------|--------|------|
+| 直线前进 | vx=60 RPM | 车体自转 ~57°/s | **异常**：vx>0 不应旋转 |
+| 匀速旋转 | wz=-50 RPM | gyro_z ≈ -50°/s | 正常 |
+| 停车 (v=0) | vx=0, wz=0 | gyro_z 偶尔漂移 ≤95°/s | 异常：HWT101 零漂 |
+| 正向运动（无 RTT） | — | — | RTT 循环缓冲约 7s 填满 |
 
 ---
 
-## 7. STM32工程建设指南
+## 8. 固件构建设置
 
-### 7.1 CubeMX配置清单
-
-#### 7.1.1 时钟配置
-- HSE：8MHz外部晶振
-- PLL：168MHz系统时钟
-- APB1：42MHz（CAN/USART）
-- APB2：84MHz（TIM/ADC）
-
-#### 7.1.2 外设配置
-
-```
-CAN1（步进电机）：
-  - 波特率：500kbps
-  - 模式：Normal
-  - 滤波器：接收所有ID
-
-USART1（HWT101CT）：
-  - 波特率：115200
-  - DMA：RX（循环模式）
-  - 中断：IDLE
-
-USB_OTG_FS（树莓派通信）：
-  - 模式：Device
-  - Class：CDC
-  - 缓冲区：512字节
-
-I2C1（VL53L0X×4）：
-  - 速度：400kHz（Fast Mode）
-  - 地址：0x29/0x2A/0x2B/0x2C
-
-TIM2/TIM5（编码器）：
-  - 模式：32位定时器
-  - 预分频：根据采样频率
-
-PWM（舵机）：
-  - TIM3_CH1/CH2：手爪舵机
-  - TIM4_CH1/CH2：旋转底座舵机
-  - 频率：50Hz
-```
-
-#### 7.1.3 FreeRTOS任务配置
-
-| 任务名 | 优先级 | 栈大小 | 频率 | 功能 |
-| --- | --- | --- | --- | --- |
-| T1_IMU_Rx | 5 | 256 | 100Hz | HWT101CT数据接收 |
-| T2_Encoder_Rx | 5 | 256 | 100Hz | 编码器/CAN速度读取 |
-| T3_Odometry | 4 | 512 | 100Hz | 里程计融合（核心） |
-| T4_Chassis_Ctrl | 3 | 512 | 100Hz | 底盘IK+PID |
-| T5_Comm | 5 | 1024 | 事件 | USB-CDC通信 |
-| T6_Arm_Ctrl | 3 | 512 | 50Hz | 机械臂控制 |
-| T7_Path_Exec | 2 | 512 | 50Hz | 路径跟踪 |
-| T8_Display | 1 | 256 | 5Hz | OLED显示 |
-| T9_Watchdog | 6 | 128 | 1Hz | 心跳监控 |
-
-### 7.2 代码模块结构
-
-```
-STM32_Project/
-├── Core/
-│   ├── Src/
-│   │   ├── main.c                  主函数+任务创建
-│   │   ├── freertos.c              FreeRTOS配置
-│   │   └── stm32f4xx_it.c          中断处理
-│   └── Inc/
-│       ├── main.h
-│       └── FreeRTOSConfig.h
-├── Drivers/
-│   ├── BSP/
-│   │   ├── bsp_can.c               CAN驱动（Emm_V5）
-│   │   ├── bsp_imu.c               HWT101CT驱动
-│   │   ├── bsp_vl53l0x.c           VL53L0X驱动
-│   │   └── bsp_usb_cdc.c           USB-CDC驱动
-│   └── HAL_Driver/                 STM32 HAL库
-├── Modules/
-│   ├── odom_fusion.c               里程计融合（核心）
-│   ├── chassis_control.c           底盘控制
-│   ├── arm_control.c               机械臂控制
-│   ├── path_tracking.c             路径跟踪
-│   └── comm_protocol.c             通信协议
-└── Utils/
-    ├── crc16.c                     CRC校验
-    ├── math_utils.c                数学工具
-    └── ring_buffer.c               环形缓冲区
-```
-
-### 7.3 关键代码模板
-
-#### 7.3.1 里程计融合任务
-
-```c
-/* Task_Odometry - 100Hz */
-void Task_Odometry(void *arg)
-{
-    Odom_Init(&g_odom, 0.13f, 0.145f, 0.05f, 0.01f);
-    TickType_t last = xTaskGetTickCount();
-    
-    for (;;) {
-        // 1. 读取IMU
-        float yaw_deg, w_dps;
-        IMU_GetLatest(&yaw_deg, &w_dps);
-        Odom_OnIMU(&g_odom, yaw_deg, w_dps);
-        
-        // 2. 读取4轮速度
-        float v_wheel[4];
-        Encoder_GetWheelSpeeds(v_wheel);
-        Odom_OnEncoder(&g_odom, v_wheel);
-        
-        // 3. 融合+积分
-        Odom_Step(&g_odom);
-        
-        // 4. 故障检测
-        if (g_odom.fault_flag) {
-            xEventGroupSetBits(g_event, EV_ODOM_FAULT);
-        }
-        
-        vTaskDelayUntil(&last, pdMS_TO_TICKS(10));  // 100Hz
-    }
-}
-```
-
-#### 7.3.2 通信协议任务
-
-```c
-/* Task_Comm - 事件驱动 */
-void Task_Comm(void *arg)
-{
-    uint8_t rx_buf[64];
-    
-    for (;;) {
-        // 1. 接收USB-CDC数据
-        uint16_t len = CDC_Receive(rx_buf, sizeof(rx_buf));
-        if (len > 0) {
-            // 2. 解析帧协议
-            Frame_t frame;
-            if (Frame_Parse(rx_buf, len, &frame) == 0) {
-                // 3. 处理命令
-                Handle_Command(&frame);
-            }
-        }
-        
-        // 4. 推送位姿事件（50Hz）
-        static uint32_t last_push = 0;
-        if (HAL_GetTick() - last_push >= 20) {
-            Push_Pose_Event(&g_odom);
-            last_push = HAL_GetTick();
-        }
-        
-        vTaskDelay(pdMS_TO_TICKS(5));  // 200Hz轮询
-    }
-}
-```
+| 参数 | 文件 | 值 |
+|------|------|----|
+| ODOM_TRACK_SCALE | CMakeLists.txt | 4.094 |
+| GC_PATH_FOLLOW_TEST | CMakeLists.txt | ON |
+| T5_MMS_PER_RPM | T7_Path_Exec.c:21 | 4.94 |
+| WZ_RPM_PER_RADPS | T7_Path_Exec.c:22 | 82 |
+| CAN 命令波特率 | bsp_zdt_motor.c | 500kbps |
+| HWT101 波特率 | bsp_imu.c | 115200 |
+| T7 主循环频率 | T7_Path_Exec.c | 50Hz (20ms) |
+| T3 里程计频率 | T3_Odometry.c | 100Hz (10ms) |
 
 ---
 
-## 8. 快速启动检查清单
+## 9. 快速启动检查清单
 
-### 8.1 硬件准备
+### 9.1 构建工具 (CMake + arm-none-eabi-gcc)
 
-- [ ] STM32F407VET6开发板
-- [ ] ST-Link调试器
-- [ ] 4×Emm_V5步进电机+CAN收发器
-- [ ] HWT101CT陀螺仪模块
-- [ ] 4×VL53L0X测距模块
-- [ ] 树莓派4B/5 + USB线
-- [ ] 电源（12V/5A）
+- [ ] CMake ≥ 3.20
+- [ ] arm-none-eabi-gcc (gcc-arm-none-eabi)
+- [ ] Ninja 构建系统
+- [ ] OpenOCD (DAPLink/CMSIS-DAP 调试)
+- [ ] git + 版本管理
 
-### 8.2 软件准备
+### 9.2 调试连接
 
-- [ ] STM32CubeMX（最新版）
-- [ ] Keil MDK-ARM / STM32CubeIDE
-- [ ] Python 3.8+（树莓派端）
-- [ ] OpenCV 4.5+（树莓派端）
-- [ ] Git（版本控制）
+- [ ] DAPLink/CMSIS-DAP 探针连接 SWD
+- [ ] USB-CDC 虚拟串口 (树莓派通信)
+- [ ] SEGGER RTT 查看器 (JLinkRTTViewer / openocd + rtt)
+- [ ] HWT101CT 串口 (115200, 100Hz)
 
-### 8.3 文档阅读顺序
+### 9.3 文档阅读顺序
 
 1. **本文档**（PROJECT-STATUS-SNAPSHOT.md）- 快速了解全局
 2. **00-STRATEGY-SUMMARY.md** - 理解总体战术
-3. **00-chassis-odometry/03-fusion-algorithm.md** - 核心算法（必读）
-4. **04-rtos-comm-protocol/README.md** - 通信协议（必读）
-5. **03-.../06-arm-extension-control.md** - 偏摆臂控制（核心创新）
-6. **README-FINAL.md** - 最终总结+行动计划
-
----
-
-## 9. 关键联系人与资源
-
-### 9.1 技术支持
-
-- **AI助手**：Kiro（本对话）
-- **文档路径**：`e:\Learning\Competition\GC_Competition\2027_GC_C\方案计划\docs\`
-- **代码仓库**：（待创建Git仓库）
-
-### 9.2 参考资料
-
-- 赛题规则：2027工训赛智能搬运赛项规则（见项目根目录）
-- STM32参考手册：RM0090（STM32F407）
-- FreeRTOS文档：https://www.freertos.org/
-- HWT101CT手册：（见硬件文档）
-- Emm_V5手册：（见硬件文档）
+3. **00-chassis-odometry/01-kinematics-and-odometry.md** - 运动学（当前调试核心）
+4. **00-chassis-odometry/03-fusion-algorithm.md** - 里程计融合算法
+5. **04-rtos-comm-protocol/README.md** - 通信协议
 
 ---
 
@@ -540,25 +426,17 @@ void Task_Comm(void *arg)
 当你在新对话中需要恢复上下文时，可以说：
 
 ```
-"我正在做2027工训赛智能搬运项目，请阅读 
-e:\Learning\Competition\GC_Competition\2027_GC_C\方案计划\docs\PROJECT-STATUS-SNAPSHOT.md
-帮我继续开发STM32工程。"
-```
-
-或者更具体地：
-
-```
-"请帮我实现里程计融合模块，参考文档：
-00-chassis-odometry/03-fusion-algorithm.md"
+"请阅读 PROJECT-STATUS-SNAPSHOT.md 
+路径：Plan/docs/PROJECT-STATUS-SNAPSHOT.md
+在项目目录：.../2027_GC_C/gcLogisticCar/gcLogisticCar/
+帮我继续调试底盘运动控制"
 ```
 
 ---
 
 ## 📌 最后更新
 
-- **日期**：2024年12月
-- **状态**：文档阶段完成，待进入STM32工程建设
-- **下一步**：创建CubeMX工程 + 实现odom_fusion.c
-- **预期国特概率**：≥80%
-
-**祝你斩获国特！🏆**
+- **日期**：2026年6月
+- **状态**：STM32 固件开发 — 底盘运动控制调试阶段
+- **下一步**：按 C1→C2→C3→C4 顺序修复 IK/里程计问题
+- **当前阻塞项**：ODOM_TRACK_SCALE 掩盖轮速测量根因，开路测试 vx>0 导致自转

@@ -23,37 +23,36 @@
 #define __MAIN_H
 
 #ifdef __cplusplus
-extern "C"
-{
+extern "C" {
 #endif
 
 /* Includes ------------------------------------------------------------------*/
 #include "stm32f4xx_hal.h"
 
-  /* Private includes ----------------------------------------------------------*/
-  /* USER CODE BEGIN Includes */
+/* Private includes ----------------------------------------------------------*/
+/* USER CODE BEGIN Includes */
 
-  /* USER CODE END Includes */
+/* USER CODE END Includes */
 
-  /* Exported types ------------------------------------------------------------*/
-  /* USER CODE BEGIN ET */
+/* Exported types ------------------------------------------------------------*/
+/* USER CODE BEGIN ET */
 
-  /* USER CODE END ET */
+/* USER CODE END ET */
 
-  /* Exported constants --------------------------------------------------------*/
-  /* USER CODE BEGIN EC */
+/* Exported constants --------------------------------------------------------*/
+/* USER CODE BEGIN EC */
 
-  /* USER CODE END EC */
+/* USER CODE END EC */
 
-  /* Exported macro ------------------------------------------------------------*/
-  /* USER CODE BEGIN EM */
+/* Exported macro ------------------------------------------------------------*/
+/* USER CODE BEGIN EM */
 
-  /* USER CODE END EM */
+/* USER CODE END EM */
 
-  /* Exported functions prototypes ---------------------------------------------*/
-  void Error_Handler(void);
+/* Exported functions prototypes ---------------------------------------------*/
+void Error_Handler(void);
 
-  /* USER CODE BEGIN EFP */
+/* USER CODE BEGIN EFP */
   extern volatile uint32_t g_error_trap_code;
 /* USER CODE END EFP */
 
@@ -114,6 +113,10 @@ extern "C"
 #define KEY2_Pin GPIO_PIN_11
 #define KEY2_GPIO_Port GPIOD
 #define KEY2_EXTI_IRQn EXTI15_10_IRQn
+#define DAPLINK_TX_Pin GPIO_PIN_9
+#define DAPLINK_TX_GPIO_Port GPIOA
+#define DAPLINK_RX_Pin GPIO_PIN_10
+#define DAPLINK_RX_GPIO_Port GPIOA
 #define USR_USB_DM_Pin GPIO_PIN_11
 #define USR_USB_DM_GPIO_Port GPIOA
 #define USR_USB_DP_Pin GPIO_PIN_12
@@ -135,9 +138,9 @@ extern "C"
 #define STEPPER_DIR_1_Pin GPIO_PIN_1
 #define STEPPER_DIR_1_GPIO_Port GPIOE
 
-  /* USER CODE BEGIN Private defines */
+/* USER CODE BEGIN Private defines */
 
-  /* USER CODE END Private defines */
+/* USER CODE END Private defines */
 
 #ifdef __cplusplus
 }

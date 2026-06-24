@@ -1,8 +1,8 @@
 /**
  * @file    emm_api_test.c
- * @brief   Emm API 联调（Response=Both 时控制命令双帧）
- * @note    Response 仅作用于控制动作命令；读/改参数不受影响。
- *          Both：Receive ACK（func+02/01）+ 到位/回零完成（FD|9A + 9F）。
+ * @brief   Emm API ???Response=Both ????????
+ * @note    Response ????????????/????????
+ *          Both?Receive ACK?func+02/01?+ ??/?????FD|9A + 9F??
  */
 
 #include "emm_api_test.h"
@@ -67,7 +67,7 @@ static void emm_log_wire(const char *tag, const BSP_CAN_WireFrame_t *f)
   RTT_LOG_T2("\n");
 }
 
-/** Response=Receive/Both：确认收到命令（非到位 0x9F） */
+/** Response=Receive/Both??????????? 0x9F? */
 static bool emm_is_receive_ack(const BSP_CAN_WireFrame_t *rx, uint8_t motor_id, uint8_t cmd_func)
 {
   if ((rx == NULL) || (rx->dlc < 3U))
@@ -89,7 +89,7 @@ static bool emm_is_receive_ack(const BSP_CAN_WireFrame_t *rx, uint8_t motor_id, 
   return (rx->data[1] == 0x02U) || (rx->data[1] == 0x01U);
 }
 
-/** Response=Reached/Both：到位或回零完成（FD/9A + 9F + 6B） */
+/** Response=Reached/Both?????????FD/9A + 9F + 6B? */
 static bool emm_is_reached_report(const BSP_CAN_WireFrame_t *rx, uint8_t motor_id)
 {
   if ((rx == NULL) || (rx->dlc < 3U))
@@ -337,7 +337,6 @@ void EmmApiTest_T2_RunReadSuite(uint8_t motor_id)
       g_emm_api_report.last_pos_deg = -g_emm_api_report.last_pos_deg;
     }
     emm_bit_pass(EMM_BIT_READ_CPOS);
-    RTT_LOG_T2("[emm-api][T2] S_CPOS deg=%.2f\n", (double)g_emm_api_report.last_pos_deg);
   }
   else
   {
@@ -357,12 +356,6 @@ void EmmApiTest_T2_RunReadSuite(uint8_t motor_id)
     emm_bit_fail(EMM_BIT_READ_CONF);
   }
 
-  RTT_LOG_T2("[emm-api][T2] read done pass=0x%08lX fail=0x%08lX vbus=%u vel=%u pos=%.2f\n",
-             (unsigned long)g_emm_api_report.pass_mask,
-             (unsigned long)g_emm_api_report.fail_mask,
-             (unsigned)g_emm_api_report.last_vbus_mv,
-             (unsigned)g_emm_api_report.last_vel_rpm,
-             (double)g_emm_api_report.last_pos_deg);
 
   g_emm_api_t2_read_done = 1U;
 }
@@ -504,9 +497,6 @@ void EmmApiTest_T4_RunControlSuite(uint8_t motor_id)
     if ((pos_after > pos_before + 0.5f) || (pos_after < pos_before - 0.5f))
     {
       emm_bit_pass(EMM_BIT_CTRL_POS);
-      RTT_LOG_T4("[emm-api][T4] Pos_Control OK deg %.2f -> %.2f\n",
-                 (double)pos_before,
-                 (double)pos_after);
     }
     else
     {
@@ -541,7 +531,7 @@ void EmmApiTest_T4_RunControlSuite(uint8_t motor_id)
   emm_drain_rx_window(motor_id, 40U);
   osDelay(EMM_API_GAP_MS);
 
-  /* 回零/标定：仅验证 Receive-ACK，不等待 9F 回零完成 */
+  /* ??/?????? Receive-ACK???? 9F ???? */
   if (emm_tx_wait_receive_ack(motor_id, 0x93U, emm_send_origin_set))
   {
     emm_bit_pass(EMM_BIT_CTRL_ORIGIN_SET);
@@ -575,3 +565,110 @@ void EmmApiTest_T4_RunControlSuite(uint8_t motor_id)
 
   g_emm_api_t4_ctrl_done = 1U;
 }
+
+#if (T2_C1_DIAG_ENABLE != 0)
+
+#define C1_DIAG_WAIT_MS 200U
+
+/* C1 diagnostic results in RAM (read via GDB) */
+#define C1_MAGIC 0xC10D1A9EU
+volatile uint32_t g_c1_magic = 0U;
+volatile uint8_t  g_c1_opt_raw[8];
+volatile uint8_t  g_c1_conf_raw[8];
+volatile uint8_t  g_c1_state_raw[8];
+volatile uint16_t g_c1_vel_rpm[3];
+volatile uint16_t g_c1_enc_raw[6];
+volatile uint8_t  g_c1_note[64];
+
+static void c1_ram_save_raw(volatile uint8_t *dst, const uint8_t *src, uint8_t len)
+{
+  uint8_t n = (len < 8U) ? len : 8U;
+  for (uint8_t i = 0U; i < n; i++) dst[i] = src[i];
+}
+
+void C1_Diag_ProbeMotor(uint8_t motor_id)
+{
+  BSP_CAN_WireFrame_t rx;
+  uint8_t wi = 0U;
+
+  g_c1_magic = 0U;
+  for (wi = 0U; wi < 8U; wi++) { g_c1_opt_raw[wi] = 0; g_c1_conf_raw[wi] = 0; g_c1_state_raw[wi] = 0; }
+  for (wi = 0U; wi < 3U; wi++) g_c1_vel_rpm[wi] = 0xFFFF;
+  for (wi = 0U; wi < 6U; wi++) g_c1_enc_raw[wi] = 0;
+
+  /* 1) Opt_Param_Sta */
+  BSP_CAN_ClearRxFlag();
+  Emm_V5_Read_Opt_Param_Sta(motor_id);
+  if (emm_wait_rx_until(motor_id, 0x1AU, true, 0x1AU, &rx, C1_DIAG_WAIT_MS))
+    c1_ram_save_raw(g_c1_opt_raw, rx.data, rx.dlc);
+
+  BSP_CAN_ClearRxFlag();
+  Emm_V5_Read_Motor_Conf_Params(motor_id);
+  if (emm_wait_rx_until(motor_id, 0x42U, true, 0x42U, &rx, C1_DIAG_WAIT_MS))
+    c1_ram_save_raw(g_c1_conf_raw, rx.data, rx.dlc);
+
+  BSP_CAN_ClearRxFlag();
+  Emm_V5_Read_System_State_Params(motor_id);
+  if (emm_wait_rx_until(motor_id, 0x43U, true, 0x43U, &rx, C1_DIAG_WAIT_MS))
+    c1_ram_save_raw(g_c1_state_raw, rx.data, rx.dlc);
+
+  /* 2) Individual sys params ? write to RAM buffer */
+  for (wi = 0U; wi < 6U; wi++)
+  {
+    SysParams_t p;
+    uint8_t wf;
+    switch (wi) {
+      case 0: p = S_VBUS;  wf = 0x24U; break;
+      case 1: p = S_FLAG;  wf = 0x3AU; break;
+      case 2: p = S_OFLAG; wf = 0x3BU; break;
+      case 3: p = S_ENCO;  wf = 0x29U; break;
+      case 4: p = S_CLKC;  wf = 0x30U; break;
+      default: p = S_CPOS; wf = 0x36U; break;
+    }
+    BSP_CAN_ClearRxFlag();
+    Emm_V5_Read_Sys_Params(motor_id, p);
+    if (emm_wait_rx_until(motor_id, wf, true, wf, &rx, C1_DIAG_WAIT_MS))
+    {
+      if (wi == 3) g_c1_enc_raw[0] = (uint16_t)((rx.data[2] << 8) | rx.data[3]);
+      else if (wi == 4) g_c1_enc_raw[1] = (uint16_t)((rx.data[2] << 8) | rx.data[3]);
+      else if (wi == 5) g_c1_enc_raw[2] = (uint16_t)((rx.data[2] << 8) | rx.data[3]);
+    }
+    osDelay(20);
+  }
+
+  /* 3) Speed command test */
+  BSP_CAN_ClearRxFlag();
+  Emm_V5_En_Control(motor_id, true, false);
+  osDelay(100);
+  emm_drain_rx_window(motor_id, 100);
+
+  BSP_CAN_ClearRxFlag();
+  Emm_V5_Vel_Control(motor_id, 0, 60, 0, false);
+  osDelay(150);
+  emm_drain_rx_window(motor_id, 150);
+
+  for (wi = 0U; wi < 3U; wi++)
+  {
+    BSP_CAN_ClearRxFlag();
+    Emm_V5_Read_Sys_Params(motor_id, S_VEL);
+    if (emm_wait_rx_until(motor_id, 0x35U, true, 0x35U, &rx, C1_DIAG_WAIT_MS))
+      g_c1_vel_rpm[wi] = (uint16_t)(((uint16_t)rx.data[2] << 8) | rx.data[3]);
+    osDelay(500);
+  }
+
+  BSP_CAN_ClearRxFlag();
+  Emm_V5_Read_Sys_Params(motor_id, S_ENCO);
+  if (emm_wait_rx_until(motor_id, 0x29U, true, 0x29U, &rx, C1_DIAG_WAIT_MS))
+    g_c1_enc_raw[3] = (uint16_t)((rx.data[2] << 8) | rx.data[3]);
+  osDelay(20);
+  BSP_CAN_ClearRxFlag();
+  Emm_V5_Read_Sys_Params(motor_id, S_CPOS);
+  if (emm_wait_rx_until(motor_id, 0x36U, true, 0x36U, &rx, C1_DIAG_WAIT_MS))
+    g_c1_enc_raw[4] = (uint16_t)((rx.data[2] << 8) | rx.data[3]);
+
+  Emm_V5_Stop_Now(motor_id, false);
+
+  g_c1_magic = C1_MAGIC;
+}
+#endif /* T2_C1_DIAG_ENABLE */
+

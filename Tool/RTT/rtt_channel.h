@@ -27,13 +27,14 @@
 #define RTT_TERM_T3      6U  /* 里程计 */
 #define RTT_TERM_T4      7U  /* 底盘 */
 #define RTT_TERM_T5      8U  /* 通信 / USB */
-#define RTT_TERM_T6      9U
-#define RTT_TERM_T7      10U
-#define RTT_TERM_T8      11U
-#define RTT_TERM_T9      12U /* 看门狗 */
-#define RTT_TERM_DEBUG   13U
+#define RTT_TERM_T6      9U  /* 机械臂控制 */
+#define RTT_TERM_T7      10U /* 路径跟踪 */
+#define RTT_TERM_T8      11U /* OLED 显示 */
+#define RTT_TERM_T9      12U /* 看门狗 \ FSM */
+#define RTT_TERM_T10     13U /* GM65 扫码 */
+#define RTT_TERM_DEBUG   14U
 
-/** @deprecated 请改用 RTT_TERM_T1 ~ RTT_TERM_T9 */
+/** @deprecated 历史遗留 — 误指向 T1(IMU)，请勿使用；T5 相关日志已改为 RTT_TERM_T5 */
 #define RTT_TERM_TASK    RTT_TERM_T1
 
 #define RTT_PHY_CH_0     0U
@@ -95,6 +96,7 @@ void RTT_LogPrintfEx(uint8_t terminal, const char *fmt, ...);
 #define RTT_LOG_T7(fmt, ...)  RTT_LogPrintfEx(RTT_TERM_T7, fmt, ##__VA_ARGS__)
 #define RTT_LOG_T8(fmt, ...)  RTT_LogPrintfEx(RTT_TERM_T8, fmt, ##__VA_ARGS__)
 #define RTT_LOG_T9(fmt, ...)  RTT_LogPrintfEx(RTT_TERM_T9, fmt, ##__VA_ARGS__)
+#define RTT_LOG_T10(fmt, ...) RTT_LogPrintfEx(RTT_TERM_T10, fmt, ##__VA_ARGS__)
 #define RTT_LOG_CDC(fmt, ...) RTT_LogPrintfEx(RTT_TERM_LOG, fmt, ##__VA_ARGS__)
 
 #endif /* __RTT_CHANNEL_H__ */

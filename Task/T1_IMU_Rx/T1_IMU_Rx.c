@@ -1,6 +1,6 @@
 /**
  * @file    T1_IMU_Rx.c
- * @brief   HWT101 接收：BSP 解析；可选低频入队；T3 直接读 BSP 双缓冲
+ * @brief   HWT101 ???BSP ??????????T3 ??? BSP ???
  */
 
 #include "T1_IMU_Rx.h"
@@ -16,9 +16,16 @@
 #define T1_IMU_QUEUE_EVERY_N  10U
 #endif
 
-/** KEY_USR 按下为高（与 key_app SKY_KEY_ACTIVE_LEVEL 一致） */
+#ifndef T1_IMU_RECOVER_MS
+#define T1_IMU_RECOVER_MS     500U
+#endif
+#ifndef T1_IMU_RECOVER_COOLDOWN_MS
+#define T1_IMU_RECOVER_COOLDOWN_MS  1000U
+#endif
+
+/** KEY_USR ?????? key_app SKY_KEY_ACTIVE_LEVEL ??? */
 #define T1_KEY_USR_ACTIVE   GPIO_PIN_SET
-/** 长按约 1s 触发软件零点 */
+/** ??? 1s ?????? */
 #define T1_KEY_ZERO_HOLD_MS 1000U
 
 extern osMessageQueueId_t Queue_IMURawDataHandle;
@@ -48,6 +55,8 @@ void T1_IMU_Rx_Task(void *argument)
   (void)argument;
 
   uint32_t last_sample_seq = 0U;
+  uint32_t last_link_ok_tick = osKernelGetTickCount();
+  uint32_t last_recover_tick = 0U;
   uint32_t log_tick = 0U;
   uint32_t queue_fail = 0U;
   uint32_t key_hold_ms = 0U;
@@ -95,12 +104,6 @@ void T1_IMU_Rx_Task(void *argument)
   {
     BSP_IMU_Stats_t boot_stats;
     BSP_IMU_GetStats(&boot_stats);
-    RTT_LOG_T1("[T1] IMU ok yaw=%.2f deg gz=%.3f dps valid=%u ang=%lu gyro=%lu\n",
-                (double)BSP_IMU_GetYaw(),
-                (double)BSP_IMU_GetGyroZ(),
-                BSP_IMU_IsAngleValid() ? 1U : 0U,
-                (unsigned long)boot_stats.angle_frames,
-                (unsigned long)boot_stats.gyro_frames);
   }
 
   last_sample_seq = BSP_IMU_GetSampleSeq();
@@ -160,22 +163,32 @@ void T1_IMU_Rx_Task(void *argument)
 
     {
       uint32_t now = osKernelGetTickCount();
+      if (BSP_IMU_IsLinkOk())
+      {
+        last_link_ok_tick = now;
+      }
+      else if (((now - last_link_ok_tick) >= pdMS_TO_TICKS(T1_IMU_RECOVER_MS))
+               && ((now - last_recover_tick) >= pdMS_TO_TICKS(T1_IMU_RECOVER_COOLDOWN_MS)))
+      {
+        last_recover_tick = now;
+        RTT_LOG_T1("[T1] IMU recover rx (link lost %lu ms)\n",
+                   (unsigned long)(now - last_link_ok_tick));
+        if (BSP_IMU_RecoverRx())
+        {
+          last_link_ok_tick = now;
+        }
+      }
+    }
+
+    {
+      uint32_t now = osKernelGetTickCount();
       if ((now - log_tick) >= pdMS_TO_TICKS(200))
       {
         BSP_IMU_Stats_t stats;
         log_tick = now;
         BSP_IMU_GetStats(&stats);
-        RTT_LOG_T1("[T1] yaw=%.2f deg cont=%.2f gz=%.3f dps raw(yaw=%d,wy=%d) valid=%u link=%u q=%lu fail=%lu\n",
-                   (double)BSP_IMU_GetYaw(),
-                   (double)BSP_IMU_GetYawContinuous(),
-                   (double)BSP_IMU_GetGyroZ(),
-                   (int)stats.last_yaw_raw,
-                   (int)stats.last_gz_raw,
-                   BSP_IMU_IsValid() ? 1U : 0U,
-                   BSP_IMU_IsLinkOk() ? 1U : 0U,
-                   (unsigned long)BSP_IMU_GetQueuePutCount(),
-                   (unsigned long)queue_fail);
       }
     }
   }
 }
+
